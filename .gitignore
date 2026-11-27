@@ -1,0 +1,35 @@
+# Visual Studio
+.vs/
+[Bb]in/
+[Oo]bj/
+x64/
+[Dd]ebug/
+[Rr]elease/
+*.user
+*.suo
+*.aps
+*.ipch
+*.pdb
+*.ilk
+*.obj
+*.log
+*.tlog
+*.VC.db
+*.VC.opendb
+
+# Android Studio / Gradle
+.gradle/
+.idea/
+.kotlin/
+build/
+captures/
+local.properties
+*.iml
+*.apk
+*.aab
+.externalNativeBuild/
+.cxx/
+
+# OS
+Thumbs.db
+.DS_Store

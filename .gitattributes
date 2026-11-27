@@ -1,0 +1,26 @@
+* text=auto
+
+# Windows sources and project files
+*.cpp     text eol=crlf
+*.h       text eol=crlf
+*.hpp     text eol=crlf
+*.rc      text eol=crlf
+*.sln     text eol=crlf
+*.vcxproj text eol=crlf
+*.filters text eol=crlf
+*.props   text eol=crlf
+
+# Android sources and build files
+*.kt      text eol=lf
+*.kts     text eol=lf
+*.gradle  text eol=lf
+*.xml     text eol=lf
+*.pro     text eol=lf
+gradlew   text eol=lf
+*.bat     text eol=crlf
+
+# Binaries
+*.png binary
+*.jpg binary
+*.ico binary
+*.jar binary
