@@ -1,0 +1,17 @@
+add_library(pensketch_core STATIC
+  src/geometry.cpp
+  src/stroke.cpp
+  src/document.cpp
+  src/undo.cpp
+  src/pressure.cpp
+  src/view_transform.cpp
+  src/stroke_geometry.cpp
+  src/hit_test.cpp
+  src/pen_stats.cpp
+  src/ink_controller.cpp
+  src/json.cpp
+  src/sketch_io.cpp
+  src/scene_renderer.cpp
+)
+target_include_directories(pensketch_core PUBLIC include)
+target_compile_features(pensketch_core PUBLIC cxx_std_17)
