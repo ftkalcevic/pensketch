@@ -9,18 +9,38 @@ D2D1_POINT_2F toD2D(Vec2 p) { return D2D1::Point2F(static_cast<float>(p.x), stat
 
 D2DCanvas::~D2DCanvas() {
     discardDeviceResources();
+    for (auto& kv : centredFormats_) safeRelease(kv.second);
+    safeRelease(labelFormat_);
     safeRelease(textFormat_);
     safeRelease(dwrite_);
+    safeRelease(dashStyle_);
     safeRelease(factory_);
 }
 
 bool D2DCanvas::init(HWND hwnd) {
     hwnd_ = hwnd;
     if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &factory_))) return false;
+    // Dashes 4 line widths long with gaps of 3, rounded ends.
+    const float dashes[] = {4.f, 3.f};
+    factory_->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+                                                            D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND, 10.f,
+                                                            D2D1_DASH_STYLE_CUSTOM, 0.f),
+                                dashes, 2, &dashStyle_);
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                    reinterpret_cast<IUnknown**>(&dwrite_))))
         return false;
     setDpi(96.f);
+    // The icon font: Windows 11 has Segoe Fluent Icons; Windows 10 has the
+    // older Segoe MDL2 Assets with the same code points for these icons.
+    iconFamily_ = L"Segoe MDL2 Assets";
+    IDWriteFontCollection* fonts = nullptr;
+    if (SUCCEEDED(dwrite_->GetSystemFontCollection(&fonts))) {
+        UINT32 index = 0;
+        BOOL exists = FALSE;
+        if (SUCCEEDED(fonts->FindFamilyName(L"Segoe Fluent Icons", &index, &exists)) && exists)
+            iconFamily_ = L"Segoe Fluent Icons";
+        fonts->Release();
+    }
     return textFormat_ != nullptr;
 }
 
@@ -150,12 +170,121 @@ void D2DCanvas::strokeCircle(Vec2 centre, double radius, const Color& color, dou
                           static_cast<float>(lineWidth));
 }
 
+void D2DCanvas::strokePolyline(const std::vector<Vec2>& points, const Color& color, double lineWidth,
+                               bool closed) {
+    strokePath(points, color, lineWidth, closed, nullptr);
+}
+
+void D2DCanvas::strokeDashedPolyline(const std::vector<Vec2>& points, const Color& color, double lineWidth,
+                                     bool closed) {
+    strokePath(points, color, lineWidth, closed, dashStyle_);
+}
+
+void D2DCanvas::strokePath(const std::vector<Vec2>& points, const Color& color, double lineWidth, bool closed,
+                           ID2D1StrokeStyle* style) {
+    if (!current_ || points.size() < 2) return;
+    ID2D1PathGeometry* geom = nullptr;
+    if (FAILED(factory_->CreatePathGeometry(&geom))) return;
+    ID2D1GeometrySink* sink = nullptr;
+    if (SUCCEEDED(geom->Open(&sink))) {
+        sink->BeginFigure(toD2D(points[0]), D2D1_FIGURE_BEGIN_HOLLOW);
+        for (std::size_t i = 1; i < points.size(); ++i) sink->AddLine(toD2D(points[i]));
+        sink->EndFigure(closed ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
+        sink->Close();
+        sink->Release();
+        setBrush(color);
+        current_->DrawGeometry(geom, currentBrush_, static_cast<float>(lineWidth), style);
+    }
+    geom->Release();
+}
+
+void D2DCanvas::fillCircle(Vec2 centre, double radius, const Color& color) {
+    if (!current_) return;
+    setBrush(color);
+    const float r = static_cast<float>(radius);
+    current_->FillEllipse(D2D1::Ellipse(toD2D(centre), r, r), currentBrush_);
+}
+
+void D2DCanvas::drawLabel(Vec2 centre, double radius, const std::string& text, const Color& textColor,
+                          const Color& discColor) {
+    if (!current_ || !dwrite_) return;
+    fillCircle(centre, radius, discColor);
+    const float size = static_cast<float>(radius * 1.15);
+    if (!labelFormat_ || labelFormatSize_ != size) {
+        safeRelease(labelFormat_);
+        if (FAILED(dwrite_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                                             DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"",
+                                             &labelFormat_)))
+            return;
+        labelFormat_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        labelFormat_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        labelFormatSize_ = size;
+    }
+    const int n = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    std::wstring w(static_cast<std::size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), w.data(), n);
+    setBrush(textColor);
+    const float r = static_cast<float>(radius);
+    const float x = static_cast<float>(centre.x), y = static_cast<float>(centre.y);
+    current_->DrawText(w.c_str(), static_cast<UINT32>(w.size()), labelFormat_,
+                       D2D1::RectF(x - r * 2, y - r, x + r * 2, y + r), currentBrush_);
+}
+
 void D2DCanvas::drawText(const std::wstring& text, float x, float y, float width,
                          const Color& color) {
     if (!current_ || !textFormat_) return;
     setBrush(color);
     current_->DrawText(text.c_str(), static_cast<UINT32>(text.size()), textFormat_,
                        D2D1::RectF(x, y, x + width, y + 400.f), currentBrush_);
+}
+
+void D2DCanvas::fillRect(const Rect& r, const Color& color) {
+    if (!current_ || r.empty()) return;
+    setBrush(color);
+    current_->FillRectangle(D2D1::RectF(static_cast<float>(r.minX), static_cast<float>(r.minY),
+                                        static_cast<float>(r.maxX), static_cast<float>(r.maxY)),
+                            currentBrush_);
+}
+
+void D2DCanvas::fillRoundedRect(const Rect& r, double radius, const Color& color) {
+    if (!current_ || r.empty()) return;
+    setBrush(color);
+    const float rr = static_cast<float>(radius);
+    current_->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(static_cast<float>(r.minX), static_cast<float>(r.minY),
+                                      static_cast<float>(r.maxX), static_cast<float>(r.maxY)),
+                          rr, rr),
+        currentBrush_);
+}
+
+IDWriteTextFormat* D2DCanvas::centredFormat(Font font, float size) {
+    const auto key = std::make_pair(static_cast<int>(font), static_cast<int>(size * 4.f + 0.5f));
+    auto it = centredFormats_.find(key);
+    if (it != centredFormats_.end()) return it->second;
+    IDWriteTextFormat* f = nullptr;
+    const wchar_t* family = font == Font::Icons ? iconFamily_.c_str() : L"Segoe UI";
+    if (FAILED(dwrite_->CreateTextFormat(family, nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                                         DWRITE_FONT_STRETCH_NORMAL, size, L"", &f)))
+        return nullptr;
+    f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    centredFormats_[key] = f;
+    return f;
+}
+
+void D2DCanvas::drawText(const Rect& box, const std::string& text, double sizePx, const Color& color, Font font) {
+    if (!current_ || !dwrite_ || text.empty() || box.empty()) return;
+    IDWriteTextFormat* f = centredFormat(font, static_cast<float>(sizePx));
+    if (!f) return;
+    const int n = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    std::wstring w(static_cast<std::size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), w.data(), n);
+    setBrush(color);
+    current_->DrawText(w.c_str(), static_cast<UINT32>(w.size()), f,
+                       D2D1::RectF(static_cast<float>(box.minX), static_cast<float>(box.minY),
+                                   static_cast<float>(box.maxX), static_cast<float>(box.maxY)),
+                       currentBrush_, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 }  // namespace pensketch::win

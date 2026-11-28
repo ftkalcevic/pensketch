@@ -277,3 +277,17 @@ TEST(InkController, PenStateForReadout) {
     CHECK(!r.ink.penState().inContact);
     CHECK_NEAR(r.ink.penState().pressure, 0, 0);
 }
+
+TEST(InkController, EraseToolErasesWithThePenTip) {
+    // For a tablet with no keyboard and a pen without an eraser end.
+    Rig r;
+    r.stroke({{0, 0}, {10, 0}});
+    r.stroke({{0, 20}, {10, 20}});
+    r.ink.setTool(Tool::Erase);
+    r.stroke({{5, -3}, {5, 3}});  // the pen tip, not the eraser end
+    CHECK_EQ(r.doc.size(), std::size_t(1));
+    CHECK(r.ink.eraserCursor() == std::nullopt || r.ink.tool() == Tool::Erase);
+    r.ink.setTool(Tool::Draw);
+    r.stroke({{0, 40}, {10, 40}});
+    CHECK_EQ(r.doc.size(), std::size_t(2));
+}

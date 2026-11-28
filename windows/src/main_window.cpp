@@ -9,6 +9,7 @@
 #include <cwchar>
 
 #include "pensketch/sketch_io.h"
+#include "screen_size_dialog.h"
 
 namespace pensketch::win {
 
@@ -31,6 +32,23 @@ enum CommandId : int {
     kCmdThinner,
     kCmdThicker,
     kCmdTouchDraws,
+    kCmdShowInk,
+    kCmdShowBoth,
+    kCmdShowGeometry,
+    kCmdCycleView,
+    kCmdShowConstraints,
+    kCmdToolDraw = 400,
+    kCmdToolSelect,
+    kCmdSelectAll,
+    kCmdCleanUp,
+    kCmdAccept,
+    kCmdRejectAll,
+    kCmdEscape,
+    kCmdToolErase,
+    kCmdZoomIn,
+    kCmdZoomOut,
+    kCmdScreenSize = 500,
+    kCmdScreenInfo,
 };
 
 constexpr UINT_PTR kReadoutTimer = 1;
@@ -63,16 +81,41 @@ HMENU buildMenu() {
 
     HMENU view = CreatePopupMenu();
     AppendMenuW(view, MF_STRING, kCmdReadout, L"Pen &readout\tF2");
+    AppendMenuW(view, MF_STRING, kCmdZoomIn, L"Zoom &in\tCtrl+=");
+    AppendMenuW(view, MF_STRING, kCmdZoomOut, L"Zoom &out\tCtrl+-");
     AppendMenuW(view, MF_STRING, kCmdResetView, L"&Reset zoom\tCtrl+0");
     AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(view, MF_STRING, kCmdThinner, L"&Thinner pen\t[");
     AppendMenuW(view, MF_STRING, kCmdThicker, L"T&hicker pen\t]");
     AppendMenuW(view, MF_STRING, kCmdTouchDraws, L"Fingers &draw (when the pen is away)");
 
+    AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(view, MF_STRING, kCmdShowInk, L"Show &ink only");
+    AppendMenuW(view, MF_STRING, kCmdShowBoth, L"Show ink &and geometry");
+    AppendMenuW(view, MF_STRING, kCmdShowGeometry, L"Show &geometry");
+    AppendMenuW(view, MF_STRING, kCmdCycleView, L"Next view\tV");
+    AppendMenuW(view, MF_STRING, kCmdShowConstraints, L"Show &constraints\tK");
+
+    HMENU sketch = CreatePopupMenu();
+    AppendMenuW(sketch, MF_STRING, kCmdToolDraw, L"&Draw\tD");
+    AppendMenuW(sketch, MF_STRING, kCmdToolSelect, L"&Select (lasso or tap)\tS");
+    AppendMenuW(sketch, MF_STRING, kCmdToolErase, L"&Erase\tE");
+    AppendMenuW(sketch, MF_STRING, kCmdSelectAll, L"Select &all\tCtrl+A");
+    AppendMenuW(sketch, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(sketch, MF_STRING, kCmdCleanUp, L"&Clean up into geometry\tC");
+    AppendMenuW(sketch, MF_STRING, kCmdAccept, L"&Accept suggestions\tEnter");
+    AppendMenuW(sketch, MF_STRING, kCmdRejectAll, L"&Reject all suggestions\tEsc");
+
+    HMENU options = CreatePopupMenu();
+    AppendMenuW(options, MF_STRING, kCmdScreenSize, L"&Screen size...");
+    AppendMenuW(options, MF_STRING, kCmdScreenInfo, L"Screen &info...");
+
     HMENU bar = CreateMenu();
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"&File");
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(edit), L"&Edit");
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(sketch), L"&Sketch");
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(view), L"&View");
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(options), L"&Options");
     return bar;
 }
 
@@ -90,8 +133,61 @@ HACCEL buildAccelerators() {
         {FCONTROL | FVIRTKEY, '0', kCmdResetView},
         {FVIRTKEY, VK_OEM_4, kCmdThinner},  // [
         {FVIRTKEY, VK_OEM_6, kCmdThicker},  // ]
+        {FVIRTKEY, 'D', kCmdToolDraw},
+        {FVIRTKEY, 'S', kCmdToolSelect},
+        {FVIRTKEY, 'E', kCmdToolErase},
+        {FCONTROL | FVIRTKEY, VK_OEM_PLUS, kCmdZoomIn},
+        {FCONTROL | FVIRTKEY, VK_ADD, kCmdZoomIn},
+        {FCONTROL | FVIRTKEY, VK_OEM_MINUS, kCmdZoomOut},
+        {FCONTROL | FVIRTKEY, VK_SUBTRACT, kCmdZoomOut},
+        {FCONTROL | FVIRTKEY, 'A', kCmdSelectAll},
+        {FVIRTKEY, 'C', kCmdCleanUp},
+        {FVIRTKEY, VK_RETURN, kCmdAccept},
+        {FVIRTKEY, VK_ESCAPE, kCmdEscape},
+        {FVIRTKEY, 'V', kCmdCycleView},
+        {FVIRTKEY, 'K', kCmdShowConstraints},
     };
     return CreateAcceleratorTableW(a, static_cast<int>(sizeof a / sizeof a[0]));
+}
+
+// One character of the icon font (Segoe Fluent Icons), as UTF-8.
+std::string glyph(unsigned cp) {
+    std::string s;
+    s += static_cast<char>(0xE0 | (cp >> 12));
+    s += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+    s += static_cast<char>(0x80 | (cp & 0x3F));
+    return s;
+}
+
+// The ribbon: every menu function that matters on a tablet with no keyboard.
+std::vector<RibbonGroup> buildRibbonGroups() {
+    return {
+        {"File", {{kCmdNew, "New", glyph(0xE8A5)},
+                  {kCmdOpen, "Open", glyph(0xE838)},
+                  {kCmdSave, "Save", glyph(0xE74E)},
+                  {kCmdSaveAs, "Save as", glyph(0xE792)}}},
+        {"Edit", {{kCmdUndo, "Undo", glyph(0xE7A7)},
+                  {kCmdRedo, "Redo", glyph(0xE7A6)},
+                  {kCmdClear, "Clear all", glyph(0xE74D)}}},
+        {"Tools", {{kCmdToolDraw, "Draw", glyph(0xE70F)},
+                   {kCmdToolSelect, "Select", glyph(0xEF20)},
+                   {kCmdToolErase, "Erase", glyph(0xE75C)},
+                   {kCmdSelectAll, "Select all", glyph(0xE8B3)}}},
+        {"Sketch", {{kCmdCleanUp, "Clean up", glyph(0xEB3C)},
+                    {kCmdAccept, "Accept", glyph(0xE8FB)},
+                    {kCmdRejectAll, "Reject", glyph(0xE711)}}},
+        {"View", {{kCmdShowInk, "Ink", glyph(0xEDC6)},
+                  {kCmdShowBoth, "Both", glyph(0xE81E)},
+                  {kCmdShowGeometry, "Geometry", glyph(0xE15B)},
+                  {kCmdShowConstraints, "Labels", glyph(0xE8EC)},
+                  {kCmdZoomIn, "Zoom in", glyph(0xE8A3)},
+                  {kCmdZoomOut, "Zoom out", glyph(0xE71F)},
+                  {kCmdResetView, "100%", glyph(0xE9A6)}}},
+        {"Options", {{kCmdTouchDraws, "Fingers draw", glyph(0xE815)},
+                     {kCmdReadout, "Readout", glyph(0xE9D9)},
+                     {kCmdScreenSize, "Screen size", glyph(0xE7F4)},
+                     {kCmdScreenInfo, "Screen info", glyph(0xE946)}}},
+    };
 }
 
 }  // namespace
@@ -144,6 +240,7 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_CREATE: {
             input_ = std::make_unique<PointerInput>(hwnd_);
+            settings_ = loadSettings();
             const UINT dpi = GetDpiForWindow(hwnd_);
             view_.setDpi(dpi);
             if (!canvas_.init(hwnd_)) {
@@ -151,6 +248,11 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
                 return -1;
             }
             canvas_.setDpi(static_cast<float>(dpi));
+            monitor_ = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+            applyDpiSizes();
+            ribbon_ = Ribbon(buildRibbonGroups());
+            layoutRibbon();
+            view_.setPan({0, ribbon_.height()});  // the page starts below the ribbon
             // Pen and touch arrive as WM_POINTER; the mouse keeps WM_MOUSE*.
             EnableMouseInPointer(FALSE);
             SetTimer(hwnd_, kReadoutTimer, 250, nullptr);  // refreshes the rate readout
@@ -161,20 +263,51 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_SIZE:
             canvas_.resize(LOWORD(lp), HIWORD(lp));
+            layoutRibbon();
             InvalidateRect(hwnd_, nullptr, FALSE);
             return 0;
+
+        case WM_DISPLAYCHANGE:
+        case WM_EXITSIZEMOVE: {
+            // Moved to another monitor at the same DPI, or the display changed:
+            // its physical size may differ.
+            const HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+            if (msg == WM_DISPLAYCHANGE || mon != monitor_) {
+                monitor_ = mon;
+                applyDpiSizes();
+                layoutRibbon();
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
+            break;
+        }
 
         case WM_DPICHANGED: {
             // Keep the same document point at the window centre at the new scale.
             const UINT dpi = HIWORD(wp);
             view_.setDpi(dpi);
             canvas_.setDpi(static_cast<float>(dpi));
+            applyDpiSizes();
+            layoutRibbon();
             canvas_.invalidateCache();
             const RECT* r = reinterpret_cast<const RECT*>(lp);
             SetWindowPos(hwnd_, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
                          SWP_NOZORDER | SWP_NOACTIVATE);
             return 0;
         }
+
+        case WM_SETCURSOR:
+            if (LOWORD(lp) == HTCLIENT) {
+                POINT cp;
+                GetCursorPos(&cp);
+                ScreenToClient(hwnd_, &cp);
+                if (ribbon_.contains({static_cast<double>(cp.x), static_cast<double>(cp.y)})) {
+                    SetCursor(LoadCursor(nullptr, IDC_ARROW));
+                    return TRUE;
+                }
+                SetCursor(LoadCursor(nullptr, ink_.tool() == Tool::Select ? IDC_ARROW : IDC_CROSS));
+                return TRUE;
+            }
+            break;
 
         case WM_TIMER:
             if (wp == kReadoutTimer && showReadout_) InvalidateRect(hwnd_, nullptr, FALSE);
@@ -193,6 +326,7 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_POINTERENTER:
         case WM_POINTERLEAVE:
         case WM_POINTERCAPTURECHANGED: {
+            if (ribbonPointer(msg, wp, lp) || touchGesture(msg, wp, lp)) return 0;
             int samples = 0;
             if (input_ && input_->translatePointer(msg, wp, lp, view_, events, samples)) {
                 if (samples > 0) stats_.addMessage(input_->nowMs(), samples);
@@ -205,6 +339,7 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP:
         case WM_MOUSEMOVE:
+            if (ribbonMouse(msg, wp, lp)) return 0;
             if (panning_ && msg == WM_MOUSEMOVE) {
                 const POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 view_.panBy({static_cast<double>(p.x - panLast_.x), static_cast<double>(p.y - panLast_.y)});
@@ -219,8 +354,15 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
             }
             break;
 
+        case WM_MOUSELEAVE:
+            trackingMouseLeave_ = false;
+            if (ribbon_.leave()) InvalidateRect(hwnd_, nullptr, FALSE);
+            return 0;
+
         case WM_RBUTTONDOWN:
         case WM_MBUTTONDOWN:
+            if (ribbon_.contains({static_cast<double>(GET_X_LPARAM(lp)), static_cast<double>(GET_Y_LPARAM(lp))}))
+                return 0;
             panning_ = true;
             panLast_ = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             SetCapture(hwnd_);
@@ -274,7 +416,37 @@ void MainWindow::deliver(const std::vector<PenEvent>& events) {
 void MainWindow::afterChange() {
     const unsigned changes = ink_.takeChanges();
     if (changes & kChangeDocument) updateTitle();
+    if (changes & kChangeSelection) canvas_.invalidateCache();  // selection colours are in the cache
     if (changes != kChangeNone) InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void MainWindow::applyDpiSizes() {
+    const double s = view_.dpi() / 96.0;
+    renderer_.geometryWidthPx = 2.0 * s;
+    // Labels you tap are sized in millimetres on the glass.
+    display_ = resolveDisplayMetrics(queryMonitorFacts(hwnd_, static_cast<UINT>(view_.dpi() + 0.5)), settings_);
+    const LabelSizes ls = labelSizes(display_.pxPerMm, view_);
+    renderer_.labelRadiusPx = std::max(11.0 * s, ls.suggestionRadiusPx);
+    renderer_.constraintLabelRadiusPx = std::max(7.7 * s, ls.constraintRadiusPx);
+}
+
+double MainWindow::ribbonScale() const {
+    // DPI scaling, but buttons never smaller than 9 mm on the glass.
+    const double byDpi = view_.dpi() / 96.0;
+    const double compactDip = 48.0;
+    return std::max(byDpi, 9.0 * display_.pxPerMm / compactDip);
+}
+
+void MainWindow::syncInkScale() {
+    // Tolerances follow what you see: hand wobble is about the same on screen
+    // at any zoom, so in document mm it shrinks as you zoom in.
+    const double zoom = view_.zoom();
+    ink_.fit.jitterMm = 0.35 / zoom;
+    ink_.infer.jitterMm = 0.35 / zoom;
+    ink_.tapMaxMm = 1.2 / zoom;
+    const LabelSizes ls = labelSizes(display_.pxPerMm, view_);
+    ink_.labelRadiusMm = view_.lengthToDocument(renderer_.labelRadiusPx);
+    ink_.tapRadiusMm = std::max(ls.tapRadiusDocMm, ink_.labelRadiusMm);
 }
 
 void MainWindow::onMouseWheel(WPARAM wp, LPARAM lp, bool horizontal) {
@@ -308,20 +480,47 @@ void MainWindow::onPaint() {
     screen.add({0, 0});
     screen.add({static_cast<double>(rc.right), static_cast<double>(rc.bottom)});
 
+    syncInkScale();
     if (!canvas_.cacheValid() && canvas_.beginCache()) {
-        renderer_.drawDocument(canvas_, doc_, view_, screen);
+        renderer_.drawDocument(canvas_, doc_, view_, screen, ink_.selection());
         canvas_.endCache();
     }
     if (canvas_.beginFrame(kPaper)) {
         if (const Stroke* s = ink_.activeStroke()) renderer_.drawStroke(canvas_, *s, view_);
+        renderer_.drawLasso(canvas_, ink_.lasso(), view_);
+        if (!ink_.suggestions().empty()) {
+            // What Enter would give, as a lighter dashed line, under the labels.
+            const auto& preview = ink_.preview();
+            if (preview.solve.converged) renderer_.drawPreview(canvas_, preview.geometry, view_);
+            renderer_.drawSuggestions(canvas_, doc_, ink_.suggestions(), ink_.suggestionLabels(), view_);
+        }
         if (auto c = ink_.eraserCursor()) renderer_.drawEraserCursor(canvas_, *c, ink_.eraserRadiusMm, view_);
         if (showReadout_) {
             const float scale = static_cast<float>(view_.dpi() / 96.0);
-            canvas_.drawText(readoutText(), 10.f * scale, 8.f * scale, 900.f * scale, kText);
+            canvas_.drawText(readoutText(), 10.f * scale, static_cast<float>(ribbon_.height()) + 8.f * scale,
+                             900.f * scale, kText);
         }
+        ribbon_.draw(canvas_, [this](int id) { return commandState(id); });
         canvas_.endFrame();
     }
     EndPaint(hwnd_, &ps);
+}
+
+std::wstring MainWindow::screenText() const {
+    const ScreenMetrics& sc = display_.screen;
+    const MonitorFacts& mf = display_.monitor;
+    wchar_t line[400];
+    std::swprintf(line, 400, L"Screen %.0f x %.0f mm (%.1f\"), %d x %d px, %.2f px/mm, source: %hs   [%ls]",
+                  sc.widthMm, sc.heightMm, diagonalInches({sc.widthMm, sc.heightMm}), mf.widthPx, mf.heightPx,
+                  sc.pxPerMm, screenSourceName(sc.source), mf.name.c_str());
+    std::wstring t = line;
+    if (mf.displaysOnOutput > 1)
+        t += L"   (duplicated on " + std::to_wstring(mf.displaysOnOutput) + L" displays)";
+    if (!sc.note.empty()) t += L"\n" + widenUtf8(sc.note);
+    if (sc.source != ScreenSource::Edid && !mf.edidNote.empty()) t += L"\nNo EDID size: " + mf.edidNote + L".";
+    if (sc.source == ScreenSource::RemoteDpi || sc.source == ScreenSource::DpiFallback)
+        t += L"\nTouch sizes may be off: Options > Screen size sets the real size.";
+    return t;
 }
 
 std::wstring MainWindow::readoutText() {
@@ -339,8 +538,29 @@ std::wstring MainWindow::readoutText() {
                   L"x %.2f  y %.2f mm   %.0f msg/s  %.0f points/s   %zu strokes   pen %.2f mm   zoom %.0f%%",
                   s.pos.x, s.pos.y, stats_.messagesPerSecond(now), stats_.pointsPerSecond(now),
                   doc_.size(), ink_.style.widthMm, view_.zoom() * 100.0);
-    return std::wstring(line1) + L"\n" + line2 +
-           L"\nPen draws, eraser end erases (mouse: Shift+drag).  Right-drag pans, Ctrl+wheel zooms.  F2 hides this.";
+    std::size_t accepted = 0;
+    for (const auto& sg : ink_.suggestions()) accepted += sg.accepted ? 1 : 0;
+    wchar_t line3[256];
+    std::swprintf(line3, 256, L"%ls tool   %zu selected   %zu lines/arcs/circles   %zu constraints",
+                  ink_.tool() == Tool::Draw ? L"Draw" : ink_.tool() == Tool::Select ? L"Select" : L"Erase",
+                  ink_.selection().size(),
+                  doc_.geometry().size(), doc_.constraints().size());
+    std::wstring text = std::wstring(line1) + L"\n" + line2 + L"\n" + line3 + L"\n" + screenText();
+    if (!ink_.suggestions().empty()) {
+        wchar_t hint[200];
+        std::swprintf(hint, 200, L"\n%zu suggestions (%zu on): tap a label to switch it, Enter accepts, Esc rejects all",
+                      ink_.suggestions().size(), accepted);
+        text += hint;
+        const auto& preview = ink_.preview();
+        if (!preview.geometry.empty())
+            text += preview.solve.converged ? L"\nDashed: how it will look after Enter."
+                                            : L"\nNo preview: the switched-on suggestions can't all be met together (some may conflict).";
+    } else if (!status_.empty()) {
+        text += L"\n" + status_;
+    }
+    return text +
+           L"\nC cleans up ink into geometry.  S selects (lasso or tap), D draws, E erases (or the pen's eraser end; mouse: Shift+drag).  "
+           L"One finger pans, two fingers zoom (unless fingers draw).  Right-drag pans, Ctrl+wheel zooms.  F2 hides this.";
 }
 
 void MainWindow::onCommand(int id) {
@@ -356,25 +576,294 @@ void MainWindow::onCommand(int id) {
         case kCmdReadout: showReadout_ = !showReadout_; break;
         case kCmdResetView:
             view_.setZoom(1.0);
-            view_.setPan({});
+            view_.setPan({0, ribbon_.height()});
             canvas_.invalidateCache();
             break;
+        case kCmdZoomIn: zoomBy(1.25); break;
+        case kCmdZoomOut: zoomBy(1.0 / 1.25); break;
         case kCmdThinner: ink_.style.widthMm = std::max(0.1, ink_.style.widthMm / 1.25); break;
         case kCmdThicker: ink_.style.widthMm = std::min(10.0, ink_.style.widthMm * 1.25); break;
         case kCmdTouchDraws: ink_.touchDraws = !ink_.touchDraws; break;
+        case kCmdScreenSize: screenSizeDialog(); break;
+        case kCmdScreenInfo:
+            applyDpiSizes();  // fresh facts, in case monitors changed
+            showScreenInfo(hwnd_, screenInfoReport(hwnd_, display_, settings_));
+            break;
+        case kCmdShowInk: setDisplay(DisplayMode::Ink); break;
+        case kCmdShowBoth: setDisplay(DisplayMode::InkAndGeometry); break;
+        case kCmdShowGeometry: setDisplay(DisplayMode::Geometry); break;
+        case kCmdCycleView:
+            setDisplay(renderer_.mode == DisplayMode::Ink ? DisplayMode::InkAndGeometry
+                       : renderer_.mode == DisplayMode::InkAndGeometry ? DisplayMode::Geometry
+                                                                        : DisplayMode::Ink);
+            break;
+        case kCmdShowConstraints:
+            renderer_.showConstraints = !renderer_.showConstraints;
+            canvas_.invalidateCache();
+            break;
+        case kCmdToolDraw:
+            ink_.setTool(Tool::Draw);
+            break;
+        case kCmdToolSelect:
+            ink_.setTool(Tool::Select);
+            break;
+        case kCmdToolErase:
+            ink_.setTool(Tool::Erase);
+            break;
+        case kCmdSelectAll:
+            ink_.selectAll();
+            break;
+        case kCmdCleanUp: {
+            syncInkScale();
+            const int made = ink_.cleanUp();
+            if (renderer_.mode == DisplayMode::Ink) setDisplay(DisplayMode::InkAndGeometry);
+            if (made > 0) {
+                wchar_t s[120];
+                std::swprintf(s, 120, L"Cleaned up into %d lines, arcs and circles.", made);
+                status_ = s;
+            } else {
+                status_ = L"Nothing new to clean up. Select strokes (S) to fit them again.";
+            }
+            break;
+        }
+        case kCmdAccept:
+            if (!ink_.suggestions().empty()) {
+                const int n = ink_.acceptSuggestions();
+                status_ = n == 0 ? L"No suggestions were switched on."
+                          : ink_.lastSolve().converged
+                              ? L"Constraints added and the geometry tidied."
+                              : L"Constraints added, but they could not all be met: some may conflict (Ctrl+Z undoes).";
+            }
+            break;
+        case kCmdRejectAll:
+            ink_.dismissSuggestions();
+            break;
+        case kCmdEscape:
+            if (!ink_.suggestions().empty()) ink_.dismissSuggestions();
+            else if (!ink_.selection().empty()) ink_.clearSelection();
+            else ink_.setTool(Tool::Draw);
+            break;
     }
     afterChange();
     updateMenu();
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
+void MainWindow::screenSizeDialog() {
+    ink_.cancel();
+    const std::string key = display_.monitor.settingsKey();
+    ScreenSizeDialogInput in;
+    in.monitorName = display_.monitor.name;
+    in.monitorKey = widenUtf8(key);
+    in.widthPx = display_.monitor.widthPx;
+    in.heightPx = display_.monitor.heightPx;
+    in.remoteSession = display_.monitor.remoteSession;
+    in.current = display_.screen;
+    if (auto it = settings_.screens.find(key); it != settings_.screens.end()) in.saved = it->second;
+
+    ScreenOverride chosen;
+    const ScreenSizeChoice c = showScreenSizeDialog(hwnd_, in, chosen);
+    if (c == ScreenSizeChoice::Cancel) return;
+    if (c == ScreenSizeChoice::Set) settings_.screens[key] = chosen;
+    else settings_.screens.erase(key);
+    if (!saveSettings(settings_)) {
+        const std::wstring msg = L"The screen size could not be saved to " + settingsPath().wstring() +
+                                 L". It is used until PenSketch closes.";
+        MessageBoxW(hwnd_, msg.c_str(), kAppName, MB_ICONWARNING);
+    }
+    applyDpiSizes();
+    layoutRibbon();
+    canvas_.invalidateCache();
+}
+
 void MainWindow::updateMenu() {
     if (!menu_) return;
-    EnableMenuItem(menu_, kCmdUndo, MF_BYCOMMAND | (undo_.canUndo() ? MF_ENABLED : MF_GRAYED));
-    EnableMenuItem(menu_, kCmdRedo, MF_BYCOMMAND | (undo_.canRedo() ? MF_ENABLED : MF_GRAYED));
-    EnableMenuItem(menu_, kCmdClear, MF_BYCOMMAND | (doc_.empty() ? MF_GRAYED : MF_ENABLED));
-    CheckMenuItem(menu_, kCmdReadout, MF_BYCOMMAND | (showReadout_ ? MF_CHECKED : MF_UNCHECKED));
-    CheckMenuItem(menu_, kCmdTouchDraws, MF_BYCOMMAND | (ink_.touchDraws ? MF_CHECKED : MF_UNCHECKED));
+    static const int kItems[] = {kCmdUndo,       kCmdRedo,        kCmdClear,           kCmdReadout,
+                                 kCmdTouchDraws, kCmdShowInk,     kCmdShowBoth,        kCmdShowGeometry,
+                                 kCmdShowConstraints, kCmdToolDraw, kCmdToolSelect,    kCmdToolErase,
+                                 kCmdAccept,     kCmdRejectAll};
+    for (int id : kItems) {
+        const RibbonButtonState st = commandState(id);
+        EnableMenuItem(menu_, static_cast<UINT>(id), MF_BYCOMMAND | (st.enabled ? MF_ENABLED : MF_GRAYED));
+        CheckMenuItem(menu_, static_cast<UINT>(id), MF_BYCOMMAND | (st.checked ? MF_CHECKED : MF_UNCHECKED));
+    }
+}
+
+RibbonButtonState MainWindow::commandState(int id) const {
+    RibbonButtonState st;
+    switch (id) {
+        case kCmdUndo: st.enabled = undo_.canUndo(); break;
+        case kCmdRedo: st.enabled = undo_.canRedo(); break;
+        case kCmdClear:
+        case kCmdSelectAll:
+        case kCmdCleanUp: st.enabled = !doc_.empty(); break;
+        case kCmdAccept:
+        case kCmdRejectAll: st.enabled = !ink_.suggestions().empty(); break;
+        case kCmdReadout: st.checked = showReadout_; break;
+        case kCmdTouchDraws: st.checked = ink_.touchDraws; break;
+        case kCmdShowInk: st.checked = renderer_.mode == DisplayMode::Ink; break;
+        case kCmdShowBoth: st.checked = renderer_.mode == DisplayMode::InkAndGeometry; break;
+        case kCmdShowGeometry: st.checked = renderer_.mode == DisplayMode::Geometry; break;
+        case kCmdShowConstraints: st.checked = renderer_.showConstraints; break;
+        case kCmdToolDraw: st.checked = ink_.tool() == Tool::Draw; break;
+        case kCmdToolSelect: st.checked = ink_.tool() == Tool::Select; break;
+        case kCmdToolErase: st.checked = ink_.tool() == Tool::Erase; break;
+        default: break;
+    }
+    return st;
+}
+
+void MainWindow::layoutRibbon() {
+    RECT rc;
+    GetClientRect(hwnd_, &rc);
+    const double before = ribbon_.height();
+    ribbon_.layout(static_cast<double>(rc.right - rc.left), ribbonScale());
+    // Keep the page where it was relative to the ribbon's lower edge.
+    if (before > 0 && ribbon_.height() != before) {
+        view_.panBy({0, ribbon_.height() - before});
+        canvas_.invalidateCache();
+    }
+}
+
+Vec2 MainWindow::clientPoint(LPARAM screenLp) const {
+    POINT pt{GET_X_LPARAM(screenLp), GET_Y_LPARAM(screenLp)};
+    ScreenToClient(hwnd_, &pt);
+    return {static_cast<double>(pt.x), static_cast<double>(pt.y)};
+}
+
+bool MainWindow::ribbonPointer(UINT msg, WPARAM wp, LPARAM lp) {
+    const UINT32 id = GET_POINTERID_WPARAM(wp);
+    switch (msg) {
+        case WM_POINTERDOWN: {
+            const Vec2 p = clientPoint(lp);
+            if (!ribbon_.contains(p)) return false;
+            ribbonPointerId_ = id;
+            ribbon_.press(p);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return true;
+        }
+        case WM_POINTERUPDATE: {
+            if (id == ribbonPointerId_) return true;  // pressed: wait for the release
+            if (IS_POINTER_INCONTACT_WPARAM(wp)) return false;
+            const Vec2 p = clientPoint(lp);
+            if (ribbon_.contains(p)) {  // a pen held above a button
+                if (ribbon_.hover(p)) InvalidateRect(hwnd_, nullptr, FALSE);
+                return true;
+            }
+            if (ribbon_.leave()) InvalidateRect(hwnd_, nullptr, FALSE);
+            return false;
+        }
+        case WM_POINTERUP: {
+            if (id != ribbonPointerId_) return false;
+            ribbonPointerId_ = 0;
+            const auto cmd = ribbon_.release(clientPoint(lp), [this](int c) { return commandState(c); });
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            if (cmd) onCommand(*cmd);
+            return true;
+        }
+        case WM_POINTERLEAVE:
+        case WM_POINTERCAPTURECHANGED:
+            if (ribbon_.leave()) InvalidateRect(hwnd_, nullptr, FALSE);
+            if (id != ribbonPointerId_) return false;
+            ribbonPointerId_ = 0;
+            ribbon_.cancelPress();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool MainWindow::ribbonMouse(UINT msg, WPARAM wp, LPARAM lp) {
+    const Vec2 p{static_cast<double>(GET_X_LPARAM(lp)), static_cast<double>(GET_Y_LPARAM(lp))};
+    switch (msg) {
+        case WM_LBUTTONDOWN:
+            if (!ribbon_.contains(p)) return false;
+            ribbonMouseDown_ = true;
+            ribbon_.press(p);
+            SetCapture(hwnd_);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return true;
+        case WM_LBUTTONUP: {
+            if (!ribbonMouseDown_) return false;
+            ribbonMouseDown_ = false;
+            ReleaseCapture();
+            const auto cmd = ribbon_.release(p, [this](int c) { return commandState(c); });
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            if (cmd) onCommand(*cmd);
+            return true;
+        }
+        case WM_MOUSEMOVE:
+            if (ribbonMouseDown_) return true;
+            if (ribbon_.contains(p) && !(wp & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON))) {
+                if (!trackingMouseLeave_) {
+                    TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, hwnd_, 0};
+                    trackingMouseLeave_ = TrackMouseEvent(&t) != FALSE;
+                }
+                if (ribbon_.hover(p)) InvalidateRect(hwnd_, nullptr, FALSE);
+                return true;
+            }
+            if (ribbon_.leave()) InvalidateRect(hwnd_, nullptr, FALSE);
+            return false;
+        default:
+            return false;
+    }
+}
+
+bool MainWindow::touchGesture(UINT msg, WPARAM wp, LPARAM lp) {
+    const UINT32 id = GET_POINTERID_WPARAM(wp);
+    const auto it = touches_.find(id);
+    if (it == touches_.end()) {
+        if (msg != WM_POINTERDOWN) return false;
+        POINTER_INPUT_TYPE type = PT_POINTER;
+        if (!GetPointerType(id, &type) || type != PT_TOUCH) return false;
+        // Fingers that draw go to the ink; a palm while the pen is near is ignored.
+        if (ink_.touchDraws) return false;
+        if (ink_.penInRange() || touches_.size() >= 2) return true;
+        touches_[id] = clientPoint(lp);
+        return true;
+    }
+    switch (msg) {
+        case WM_POINTERUPDATE: {
+            const Vec2 p = clientPoint(lp);
+            if (touches_.size() == 1) {
+                view_.panBy(p - it->second);
+            } else {
+                Vec2 other;
+                for (const auto& kv : touches_)
+                    if (kv.first != id) other = kv.second;
+                const Vec2 oldMid = (it->second + other) * 0.5, newMid = (p + other) * 0.5;
+                const double oldD = distance(it->second, other), newD = distance(p, other);
+                view_.panBy(newMid - oldMid);
+                if (oldD > 1.0 && newD > 1.0) view_.zoomAbout(newMid, newD / oldD);
+            }
+            it->second = p;
+            canvas_.invalidateCache();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return true;
+        }
+        case WM_POINTERUP:
+        case WM_POINTERLEAVE:
+        case WM_POINTERCAPTURECHANGED:
+            touches_.erase(it);
+            return true;
+        default:
+            return true;
+    }
+}
+
+void MainWindow::zoomBy(double factor) {
+    // About the middle of the page area (below the ribbon).
+    RECT rc;
+    GetClientRect(hwnd_, &rc);
+    const double top = ribbon_.height();
+    view_.zoomAbout({0.5 * rc.right, 0.5 * (top + rc.bottom)}, factor);
+    canvas_.invalidateCache();
+}
+
+void MainWindow::setDisplay(DisplayMode m) {
+    renderer_.mode = m;
+    canvas_.invalidateCache();
 }
 
 void MainWindow::updateTitle() {
@@ -401,6 +890,9 @@ void MainWindow::fileNew() {
     undo_.clear();
     filePath_.clear();
     cachedRevision_ = ~0ull;  // a new document can repeat an old revision number
+    status_.clear();
+    ink_.dismissSuggestions();
+    ink_.clearSelection();
     InvalidateRect(hwnd_, nullptr, FALSE);
     updateTitle();
 }
@@ -426,6 +918,9 @@ void MainWindow::loadFile(const std::filesystem::path& path) {
         doc_ = loadFromFile(path);
         undo_.clear();
         cachedRevision_ = ~0ull;
+        status_.clear();
+        ink_.dismissSuggestions();
+        ink_.clearSelection();
         filePath_ = path;
         updateTitle();
         InvalidateRect(hwnd_, nullptr, FALSE);

@@ -1,31 +1,65 @@
-// Draws a document onto a Canvas: committed strokes, the stroke in
-// progress, and the eraser cursor. Knows nothing about Direct2D or Win32.
+// Draws a document onto a Canvas: ink, fitted geometry, the stroke in
+// progress, selection, lasso, constraint suggestions and the eraser cursor.
+// Knows nothing about Direct2D or Win32.
 #pragma once
 
 #include <optional>
+#include <vector>
 
 #include "pensketch/canvas.h"
 #include "pensketch/document.h"
+#include "pensketch/ink_controller.h"
 #include "pensketch/pressure.h"
 #include "pensketch/stroke_geometry.h"
 #include "pensketch/view_transform.h"
 
 namespace pensketch {
 
+enum class DisplayMode : std::uint8_t {
+    Ink,             // only the ink
+    InkAndGeometry,  // geometry over faded ink (default)
+    Geometry,        // geometry, plus ink not yet fitted
+};
+
 class SceneRenderer {
 public:
     PressureCurve curve;
     OutlineOptions outline;
+    DisplayMode mode = DisplayMode::InkAndGeometry;
+    bool showConstraints = true;
+
     Color eraserColor{0.85f, 0.2f, 0.2f, 0.9f};
+    Color fadedInkColor{0.75f, 0.75f, 0.78f, 1.f};
+    Color selectionColor{0.95f, 0.55f, 0.1f, 1.f};
+    Color geometryColor{0.1f, 0.35f, 0.8f, 1.f};
+    Color constraintColor{0.45f, 0.45f, 0.5f, 1.f};
+    Color suggestionColor{0.1f, 0.55f, 0.25f, 1.f};
+    Color rejectedColor{0.7f, 0.7f, 0.7f, 1.f};
+    Color previewColor{0.40f, 0.65f, 0.95f, 1.f};  // lighter than the geometry, drawn dashed
+    double geometryWidthPx = 2.0;
+    double labelRadiusPx = 11.0;            // suggestion labels
+    double constraintLabelRadiusPx = 0.0;   // accepted-constraint labels; 0 means 0.7 x labelRadiusPx
 
     // Draws one stroke (document units) transformed to the screen.
     void drawStroke(Canvas& canvas, const Stroke& stroke, const ViewTransform& view) const;
+    void drawStroke(Canvas& canvas, const Stroke& stroke, const ViewTransform& view,
+                    const Color& color) const;
 
-    // Draws all committed strokes whose bounds meet the visible area
-    // (screen rectangle, pixels). Returns how many were drawn.
+    // Draws the committed ink (faded where fitted, highlighted where selected)
+    // and the fitted geometry whose bounds meet the visible area (screen
+    // pixels; an empty rect draws everything). Returns how many strokes were drawn.
     std::size_t drawDocument(Canvas& canvas, const Document& doc, const ViewTransform& view,
-                             const Rect& visibleScreenPx) const;
+                             const Rect& visibleScreenPx,
+                             const std::vector<StrokeId>& selection = {}) const;
 
+    void drawGeometry(Canvas& canvas, const Document& doc, const ViewTransform& view) const;
+    void drawConstraints(Canvas& canvas, const Document& doc, const ViewTransform& view) const;
+    void drawSuggestions(Canvas& canvas, const Document& doc, const std::vector<Suggestion>& suggestions,
+                         const std::vector<Vec2>& labelPositions, const ViewTransform& view) const;
+    // What accepting the suggestions would give (InkController::preview()):
+    // a lighter dashed line over the geometry.
+    void drawPreview(Canvas& canvas, const std::vector<Primitive>& preview, const ViewTransform& view) const;
+    void drawLasso(Canvas& canvas, const std::vector<Vec2>& lasso, const ViewTransform& view) const;
     void drawEraserCursor(Canvas& canvas, Vec2 docPos, double radiusMm,
                           const ViewTransform& view) const;
 };

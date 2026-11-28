@@ -6,7 +6,9 @@
 #include <d2d1.h>
 #include <dwrite.h>
 
+#include <map>
 #include <string>
+#include <utility>
 
 #include "pensketch/canvas.h"
 
@@ -46,16 +48,34 @@ public:
     // Canvas
     void fillPolygon(const std::vector<Vec2>& points, const Color& color) override;
     void strokeCircle(Vec2 centre, double radius, const Color& color, double lineWidth) override;
+    void strokePolyline(const std::vector<Vec2>& points, const Color& color, double lineWidth,
+                        bool closed) override;
+    void strokeDashedPolyline(const std::vector<Vec2>& points, const Color& color, double lineWidth,
+                              bool closed) override;
+    void fillCircle(Vec2 centre, double radius, const Color& color) override;
+    void drawLabel(Vec2 centre, double radius, const std::string& text, const Color& textColor,
+                   const Color& discColor) override;
+    void fillRect(const Rect& r, const Color& color) override;
+    void fillRoundedRect(const Rect& r, double radius, const Color& color) override;
+    void drawText(const Rect& box, const std::string& text, double sizePx, const Color& color, Font font) override;
 
 private:
     bool createDeviceResources();
     void discardDeviceResources();
     void setBrush(const Color& c);
+    void strokePath(const std::vector<Vec2>& points, const Color& color, double lineWidth, bool closed,
+                    ID2D1StrokeStyle* style);
+    IDWriteTextFormat* centredFormat(Font font, float size);
 
     HWND hwnd_ = nullptr;
     ID2D1Factory* factory_ = nullptr;
+    ID2D1StrokeStyle* dashStyle_ = nullptr;  // for previews
     IDWriteFactory* dwrite_ = nullptr;
     IDWriteTextFormat* textFormat_ = nullptr;
+    IDWriteTextFormat* labelFormat_ = nullptr;  // centred, sized to the label radius
+    float labelFormatSize_ = 0.f;
+    std::map<std::pair<int, int>, IDWriteTextFormat*> centredFormats_;  // (font, size in 1/4 px)
+    std::wstring iconFamily_;  // "Segoe Fluent Icons", or "Segoe MDL2 Assets" before Windows 11
     ID2D1HwndRenderTarget* target_ = nullptr;
     ID2D1BitmapRenderTarget* cache_ = nullptr;
     ID2D1SolidColorBrush* brush_ = nullptr;       // for target_

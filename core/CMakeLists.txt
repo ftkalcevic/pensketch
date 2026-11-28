@@ -12,6 +12,13 @@ add_library(pensketch_core STATIC
   src/json.cpp
   src/sketch_io.cpp
   src/scene_renderer.cpp
+  src/primitive.cpp
+  src/fitting.cpp
+  src/constraints.cpp
+  src/sketch_join.cpp
+  src/ribbon.cpp
+  src/touch_sizes.cpp
+  src/screen_size.cpp
 )
 target_include_directories(pensketch_core PUBLIC include)
 target_compile_features(pensketch_core PUBLIC cxx_std_17)

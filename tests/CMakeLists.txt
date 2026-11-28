@@ -13,6 +13,18 @@ add_executable(pensketch_tests
   test_json.cpp
   test_sketch_io.cpp
   test_scene_renderer.cpp
+  test_primitive.cpp
+  test_fitting.cpp
+  test_constraints.cpp
+  test_cleanup.cpp
+  test_real_strokes.cpp
+  test_ribbon.cpp
+  test_touch_sizes.cpp
+  test_screen_size.cpp
 )
 target_link_libraries(pensketch_tests PRIVATE pensketch_core)
+target_compile_definitions(pensketch_tests PRIVATE PENSKETCH_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 add_test(NAME pensketch_tests COMMAND pensketch_tests)
+
+add_executable(pensketch_fitdump fitdump.cpp)
+target_link_libraries(pensketch_fitdump PRIVATE pensketch_core)

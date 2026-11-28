@@ -8,9 +8,13 @@ add_executable(pensketch WIN32
   src/pointer_input.h
   src/d2d_canvas.cpp
   src/d2d_canvas.h
+  src/display_metrics.cpp
+  src/display_metrics.h
+  src/screen_size_dialog.cpp
+  src/screen_size_dialog.h
   pensketch.manifest
 )
-target_link_libraries(pensketch PRIVATE pensketch_core d2d1 dwrite comdlg32 user32 gdi32 ole32)
+target_link_libraries(pensketch PRIVATE pensketch_core d2d1 dwrite comdlg32 user32 gdi32 ole32 setupapi advapi32 shell32)
 target_compile_definitions(pensketch PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
                                               _WIN32_WINNT=0x0A00 WINVER=0x0A00)
 if(MSVC)

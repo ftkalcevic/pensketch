@@ -9,7 +9,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     // The manifest makes the process per-monitor DPI aware (v2); repeat it
     // here in case the manifest is not embedded.
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // for the file dialogs
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // for the file dialogs 
 
     pensketch::win::MainWindow window;
     if (!window.create(inst, show)) return 1;

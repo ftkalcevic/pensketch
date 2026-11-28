@@ -21,21 +21,24 @@ void EraseStrokesCommand::apply(Document& doc) {
     // Remove in the original order; indexes recorded at removal stay valid
     // because each was captured after the previous removals.
     for (auto& r : removed_) {
-        if (auto got = doc.remove(r.stroke.id)) r.index = got->index;
+        if (auto got = doc.remove(r.stroke.id)) r = std::move(*got);
     }
 }
 
 void EraseStrokesCommand::revert(Document& doc) {
     // Put back in reverse removal order so each index is valid again.
-    for (auto it = removed_.rbegin(); it != removed_.rend(); ++it) {
-        doc.insertAt(it->index, it->stroke);
-    }
+    for (auto it = removed_.rbegin(); it != removed_.rend(); ++it) doc.restore(*it);
 }
 
-void ClearCommand::apply(Document& doc) { saved_ = doc.takeAll(); }
+void ClearCommand::apply(Document& doc) {
+    savedGeometry_ = doc.geometry();
+    savedConstraints_ = doc.constraints();
+    saved_ = doc.takeAll();
+}
 
 void ClearCommand::revert(Document& doc) {
     doc.replaceAll(saved_);
+    doc.setGeometry(savedGeometry_, savedConstraints_);
     saved_.clear();
 }
 

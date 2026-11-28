@@ -1,5 +1,6 @@
 #include "pensketch/sketch_io.h"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iterator>
@@ -37,6 +38,40 @@ double number(const json::Value& v, const char* what) {
 
 }  // namespace
 
+const char* refName(PointRef r) {
+    switch (r) {
+        case PointRef::Start: return "start";
+        case PointRef::End: return "end";
+        case PointRef::Centre: return "centre";
+    }
+    return "start";
+}
+
+PointRef refFromName(const json::Value* v) {
+    if (!v) return PointRef::Start;
+    if (!v->isString()) bad("a point reference is not a string");
+    const std::string& s = v->asString();
+    if (s == "start") return PointRef::Start;
+    if (s == "end") return PointRef::End;
+    if (s == "centre") return PointRef::Centre;
+    bad("unknown point reference \"" + s + "\"");
+}
+
+json::Value vecToJson(Vec2 v) { return json::Array{roundTo(v.x, 1e-4), roundTo(v.y, 1e-4)}; }
+
+Vec2 vecFromJson(const json::Value& v, const char* what) {
+    if (!v.isArray() || v.asArray().size() != 2) bad(std::string(what) + " is not [x, y]");
+    return {number(v.asArray()[0], what), number(v.asArray()[1], what)};
+}
+
+PrimitiveId idFrom(const json::Value& obj, const char* key) {
+    const json::Value* v = obj.find(key);
+    if (!v) return 0;
+    const double d = number(*v, key);
+    if (d < 0 || d != std::floor(d)) bad(std::string(key) + " is not a whole number");
+    return static_cast<PrimitiveId>(d);
+}
+
 json::Value documentToJson(const Document& doc) {
     json::Value root;
     root.set("format", kSketchFormatName);
@@ -63,6 +98,52 @@ json::Value documentToJson(const Document& doc) {
         strokes.push_back(std::move(js));
     }
     root.set("strokes", std::move(strokes));
+
+    json::Array geom;
+    for (const Primitive& p : doc.geometry()) {
+        json::Value g;
+        g.set("id", static_cast<unsigned long long>(p.id));
+        switch (p.kind) {
+            case PrimitiveKind::Line:
+                g.set("type", "line");
+                g.set("start", vecToJson(p.a));
+                g.set("end", vecToJson(p.b));
+                break;
+            case PrimitiveKind::Arc:
+                g.set("type", "arc");
+                g.set("start", vecToJson(p.a));
+                g.set("end", vecToJson(p.b));
+                g.set("centre", vecToJson(p.centre));
+                g.set("radius", roundTo(p.radius, 1e-4));
+                g.set("ccw", p.ccw);
+                break;
+            case PrimitiveKind::Circle:
+                g.set("type", "circle");
+                g.set("centre", vecToJson(p.centre));
+                g.set("radius", roundTo(p.radius, 1e-4));
+                break;
+        }
+        if (p.source) g.set("stroke", static_cast<unsigned long long>(p.source));
+        if (p.construction) g.set("construction", true);
+        geom.push_back(std::move(g));
+    }
+    root.set("geometry", std::move(geom));
+
+    json::Array cons;
+    for (const Constraint& c : doc.constraints()) {
+        json::Value jc;
+        jc.set("id", static_cast<unsigned long long>(c.id));
+        jc.set("type", constraintName(c.type));
+        jc.set("p1", static_cast<unsigned long long>(c.p1));
+        const bool usesRefs = c.type == ConstraintType::Coincident || c.type == ConstraintType::Tangent;
+        if (usesRefs) jc.set("ref1", refName(c.r1));
+        if (c.p2) {
+            jc.set("p2", static_cast<unsigned long long>(c.p2));
+            if (usesRefs) jc.set("ref2", refName(c.r2));
+        }
+        cons.push_back(std::move(jc));
+    }
+    root.set("constraints", std::move(cons));
     return root;
 }
 
@@ -140,6 +221,67 @@ Document documentFromJson(const json::Value& root) {
 
     Document doc;
     doc.replaceAll(std::move(strokes));
+
+    // Version 2: fitted geometry and constraints (both optional).
+    std::vector<Primitive> geom;
+    if (const json::Value* gv = root.find("geometry")) {
+        if (!gv->isArray()) bad("\"geometry\" is not an array");
+        for (const auto& g : gv->asArray()) {
+            if (!g.isObject()) bad("a geometry item is not an object");
+            const json::Value& type = require(g, "type");
+            if (!type.isString()) bad("a geometry type is not a string");
+            Primitive p;
+            const std::string& ts = type.asString();
+            if (ts == "line") {
+                p = Primitive::line(vecFromJson(require(g, "start"), "start"), vecFromJson(require(g, "end"), "end"));
+            } else if (ts == "arc") {
+                p.kind = PrimitiveKind::Arc;
+                p.a = vecFromJson(require(g, "start"), "start");
+                p.b = vecFromJson(require(g, "end"), "end");
+                p.centre = vecFromJson(require(g, "centre"), "centre");
+                p.radius = number(require(g, "radius"), "radius");
+                if (const json::Value* ccw = g.find("ccw")) {
+                    if (!ccw->isBool()) bad("\"ccw\" is not true or false");
+                    p.ccw = ccw->asBool();
+                }
+            } else if (ts == "circle") {
+                p = Primitive::circle(vecFromJson(require(g, "centre"), "centre"), number(require(g, "radius"), "radius"));
+            } else {
+                bad("unknown geometry type \"" + ts + "\"");
+            }
+            p.id = idFrom(g, "id");
+            p.source = idFrom(g, "stroke");
+            if (const json::Value* cv = g.find("construction")) p.construction = cv->isBool() && cv->asBool();
+            if (p.radius < 0) bad("a negative radius");
+            geom.push_back(p);
+        }
+    }
+    std::vector<Constraint> cons;
+    if (const json::Value* cv = root.find("constraints")) {
+        if (!cv->isArray()) bad("\"constraints\" is not an array");
+        for (const auto& jc : cv->asArray()) {
+            if (!jc.isObject()) bad("a constraint is not an object");
+            const json::Value& type = require(jc, "type");
+            Constraint c;
+            if (!type.isString() || !constraintFromName(type.asString(), c.type)) bad("unknown constraint type");
+            c.id = idFrom(jc, "id");
+            c.p1 = idFrom(jc, "p1");
+            c.p2 = idFrom(jc, "p2");
+            c.r1 = refFromName(jc.find("ref1"));
+            c.r2 = refFromName(jc.find("ref2"));
+            cons.push_back(c);
+        }
+    }
+    // Drop constraints that point at geometry that isn't there.
+    auto exists = [&](PrimitiveId id) {
+        for (const auto& p : geom)
+            if (p.id == id && id != 0) return true;
+        return false;
+    };
+    cons.erase(std::remove_if(cons.begin(), cons.end(),
+                              [&](const Constraint& c) { return !exists(c.p1) || (c.p2 && !exists(c.p2)); }),
+               cons.end());
+    doc.setGeometry(std::move(geom), std::move(cons));
     return doc;
 }
 

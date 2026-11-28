@@ -42,7 +42,7 @@ TEST(SketchIO, RoundTripThroughString) {
 TEST(SketchIO, HeaderFields) {
     const json::Value v = documentToJson(sample());
     CHECK_EQ(v.find("format")->asString(), std::string("pensketch"));
-    CHECK_NEAR(v.find("version")->asNumber(), 1, 0);
+    CHECK_NEAR(v.find("version")->asNumber(), 2, 0);
     CHECK_EQ(v.find("units")->find("length")->asString(), std::string("mm"));
     CHECK_EQ(v.find("pointFields")->asArray().size(), std::size_t(6));
 }
@@ -115,4 +115,71 @@ TEST(SketchIO, FileRoundTrip) {
 
 TEST(SketchIO, MissingFileThrows) {
     CHECK_THROWS(loadFromFile(tempPath("pensketch_does_not_exist.json")), std::runtime_error);
+}
+
+namespace {
+Document withGeometry() {
+    Document d = sample();
+    const StrokeId s = d.strokes()[0].id;
+    Primitive ln = Primitive::line({1, 2}, {3.5, 4.25});
+    ln.source = s;
+    Primitive arc = Primitive::arcThrough({10, 0}, {7.0711, 7.0711}, {0, 10});
+    arc.source = s;
+    Primitive circ = Primitive::circle({-5, -5}, 2.5);
+    d.setGeometry({ln, arc, circ}, {});
+    Constraint h;
+    h.type = ConstraintType::Horizontal;
+    h.p1 = d.geometry()[0].id;
+    Constraint t;
+    t.type = ConstraintType::Tangent;
+    t.p1 = d.geometry()[0].id;
+    t.r1 = PointRef::End;
+    t.p2 = d.geometry()[1].id;
+    t.r2 = PointRef::Start;
+    d.setGeometry(d.geometry(), {h, t});
+    return d;
+}
+}  // namespace
+
+TEST(SketchIO, GeometryRoundTrip) {
+    const Document d = withGeometry();
+    const Document back = loadFromString(saveToString(d));
+    CHECK_EQ(back.geometry().size(), std::size_t(3));
+    for (std::size_t i = 0; i < 3; ++i) {
+        const Primitive &a = d.geometry()[i], &b = back.geometry()[i];
+        CHECK(a.kind == b.kind);
+        CHECK_EQ(a.id, b.id);
+        CHECK_EQ(a.source, b.source);
+        CHECK_NEAR(distance(a.a, b.a), 0, 1e-4);
+        CHECK_NEAR(distance(a.b, b.b), 0, 1e-4);
+        CHECK_NEAR(distance(a.centre, b.centre), 0, 1e-4);
+        CHECK_NEAR(a.radius, b.radius, 1e-4);
+        CHECK(a.ccw == b.ccw);
+    }
+    CHECK_EQ(back.constraints().size(), std::size_t(2));
+    CHECK(back.constraints()[1] == d.constraints()[1]);
+}
+
+TEST(SketchIO, ReadsVersion1Files) {
+    const char* text = R"({"format":"pensketch","version":1,"strokes":[{"points":[[0,0],[1,1]]}]})";
+    const Document d = loadFromString(text);
+    CHECK_EQ(d.size(), std::size_t(1));
+    CHECK(d.geometry().empty());
+}
+
+TEST(SketchIO, DropsConstraintsOnMissingGeometry) {
+    const char* text = R"({"format":"pensketch","version":2,"strokes":[],
+        "geometry":[{"id":1,"type":"line","start":[0,0],"end":[1,0]}],
+        "constraints":[{"id":1,"type":"horizontal","p1":1},{"id":2,"type":"parallel","p1":1,"p2":7}]})";
+    const Document d = loadFromString(text);
+    CHECK_EQ(d.constraints().size(), std::size_t(1));
+}
+
+TEST(SketchIO, RejectsBadGeometry) {
+    CHECK_THROWS(loadFromString(R"({"format":"pensketch","version":2,"strokes":[],"geometry":[{"type":"spline"}]})"),
+                 SketchFormatError);
+    CHECK_THROWS(loadFromString(R"({"format":"pensketch","version":2,"strokes":[],"geometry":[{"type":"line","start":[0]}]})"),
+                 SketchFormatError);
+    CHECK_THROWS(loadFromString(R"({"format":"pensketch","version":2,"strokes":[],"constraints":[{"type":"wobbly","p1":1}]})"),
+                 SketchFormatError);
 }

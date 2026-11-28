@@ -102,3 +102,55 @@ TEST(Document, Bounds) {
     CHECK_NEAR(r.minX, -5, 0);
     CHECK_NEAR(r.maxY, 8, 0);
 }
+
+TEST(Document, RemovingStrokeRemovesItsGeometryAndConstraints) {
+    Document d;
+    const auto a = d.add(line(0, 0, 10, 0));
+    const auto b = d.add(line(10, 0, 10, 10));
+    Primitive pa = Primitive::line({0, 0}, {10, 0});
+    pa.source = a;
+    Primitive pb = Primitive::line({10, 0}, {10, 10});
+    pb.source = b;
+    d.setGeometry({pa, pb}, {});
+    Constraint c;
+    c.type = ConstraintType::Coincident;
+    c.p1 = d.geometry()[0].id;
+    c.r1 = PointRef::End;
+    c.p2 = d.geometry()[1].id;
+    Constraint h;
+    h.type = ConstraintType::Horizontal;
+    h.p1 = d.geometry()[0].id;
+    d.setGeometry(d.geometry(), {c, h});
+    CHECK(d.isConverted(a));
+
+    auto r = d.remove(a);
+    CHECK(r.has_value());
+    CHECK_EQ(r->primitives.size(), std::size_t(1));
+    CHECK_EQ(r->constraints.size(), std::size_t(2));
+    CHECK_EQ(d.geometry().size(), std::size_t(1));
+    CHECK(d.constraints().empty());
+    CHECK(!d.isConverted(a));
+
+    d.restore(*r);
+    CHECK_EQ(d.strokes()[0].id, a);
+    CHECK_EQ(d.geometry().size(), std::size_t(2));
+    CHECK_EQ(d.constraints().size(), std::size_t(2));
+    CHECK(d.constraints()[0].type == ConstraintType::Coincident);
+}
+
+TEST(Document, SetGeometryAssignsIds) {
+    Document d;
+    d.setGeometry({Primitive::line({0, 0}, {1, 0}), Primitive::circle({0, 0}, 1)}, {});
+    CHECK(d.geometry()[0].id != 0);
+    CHECK(d.geometry()[1].id != d.geometry()[0].id);
+    CHECK(d.findPrimitive(d.geometry()[1].id) != nullptr);
+    CHECK(d.newPrimitiveId() > d.geometry()[1].id);
+}
+
+TEST(Document, TakeAllClearsGeometry) {
+    Document d;
+    d.add(line(0, 0, 1, 1));
+    d.setGeometry({Primitive::line({0, 0}, {1, 1})}, {});
+    d.takeAll();
+    CHECK(d.geometry().empty());
+}

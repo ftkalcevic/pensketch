@@ -55,6 +55,28 @@ public:
 
 private:
     std::vector<Stroke> saved_;
+    std::vector<Primitive> savedGeometry_;
+    std::vector<Constraint> savedConstraints_;
+};
+
+// Replaces the geometry and constraints (clean up, accepting constraints).
+// Stores both versions; the ink is untouched.
+class GeometryCommand final : public Command {
+public:
+    GeometryCommand(std::string name, std::vector<Primitive> beforeG, std::vector<Constraint> beforeC,
+                    std::vector<Primitive> afterG, std::vector<Constraint> afterC)
+        : name_(std::move(name)), beforeG_(std::move(beforeG)), beforeC_(std::move(beforeC)),
+          afterG_(std::move(afterG)), afterC_(std::move(afterC)) {}
+    void apply(Document& doc) override { doc.setGeometry(afterG_, afterC_); }
+    void revert(Document& doc) override { doc.setGeometry(beforeG_, beforeC_); }
+    std::string name() const override { return name_; }
+
+private:
+    std::string name_;
+    std::vector<Primitive> beforeG_;
+    std::vector<Constraint> beforeC_;
+    std::vector<Primitive> afterG_;
+    std::vector<Constraint> afterC_;
 };
 
 class UndoStack {
