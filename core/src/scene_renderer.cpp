@@ -61,7 +61,7 @@ void SceneRenderer::drawGeometry(Canvas& canvas, const Document& doc, const View
             canvas.fillCircle(view.toScreen(p.a), geometryWidthPx * 1.5, geometryColor);
             canvas.fillCircle(view.toScreen(p.b), geometryWidthPx * 1.5, geometryColor);
         }
-        if (p.kind != PrimitiveKind::Line) canvas.fillCircle(view.toScreen(p.centre), geometryWidthPx, geometryColor);
+        if (p.isRound()) canvas.fillCircle(view.toScreen(p.centre), geometryWidthPx, geometryColor);
     }
 }
 
@@ -102,6 +102,68 @@ void SceneRenderer::drawLasso(Canvas& canvas, const std::vector<Vec2>& lasso, co
 void SceneRenderer::drawEraserCursor(Canvas& canvas, Vec2 docPos, double radiusMm,
                                      const ViewTransform& view) const {
     canvas.strokeCircle(view.toScreen(docPos), view.lengthToScreen(radiusMm), eraserColor, 1.5);
+}
+
+void SceneRenderer::drawSelectedPrimitive(Canvas& canvas, const Primitive& p, const ViewTransform& view) const {
+    const double seg = view.lengthToDocument(3.0);
+    canvas.strokePolyline(toScreen(toPolyline(p, seg), view), selectionColor, geometryWidthPx * 2.5,
+                          p.kind == PrimitiveKind::Circle);
+    if (p.kind == PrimitiveKind::Spline && p.ctrl.size() >= 2)  // its control polygon
+        canvas.strokeDashedPolyline(toScreen(p.ctrl, view), handleColor, 1.0, p.closed);
+}
+
+void SceneRenderer::drawSnap(Canvas& canvas, const Snap& s, const ViewTransform& view) const {
+    const Vec2 at = view.toScreen(s.pos);
+    const double r = snapRingPx;
+    const double w = std::max(1.5, r * 0.22);
+    switch (s.kind) {
+        case SnapKind::End:
+            canvas.strokeCircle(at, r, snapColor, w);
+            break;
+        case SnapKind::Centre:
+            canvas.strokeCircle(at, r, snapColor, w);
+            canvas.fillCircle(at, r * 0.3, snapColor);
+            break;
+        case SnapKind::Midpoint:
+            canvas.strokePolyline({at + Vec2{0, -r}, at + Vec2{0.87 * r, 0.5 * r}, at + Vec2{-0.87 * r, 0.5 * r}},
+                                  snapColor, w, true);
+            break;
+        case SnapKind::Align:
+            if (s.alignX) canvas.strokeDashedPolyline({view.toScreen(*s.alignX), at}, snapColor, 1.0, false);
+            if (s.alignY) canvas.strokeDashedPolyline({view.toScreen(*s.alignY), at}, snapColor, 1.0, false);
+            canvas.fillCircle(at, r * 0.25, snapColor);
+            break;
+        case SnapKind::OnCurve:
+            canvas.strokePolyline({at + Vec2{-r * 0.6, -r * 0.6}, at + Vec2{r * 0.6, r * 0.6}}, snapColor, w, false);
+            canvas.strokePolyline({at + Vec2{-r * 0.6, r * 0.6}, at + Vec2{r * 0.6, -r * 0.6}}, snapColor, w, false);
+            break;
+    }
+}
+
+void SceneRenderer::drawHandles(Canvas& canvas, const std::vector<Handle>& handles, PrimitiveId selected,
+                                const ViewTransform& view, int activeControl) const {
+    for (const auto& h : handles) {
+        const Vec2 at = view.toScreen(h.pos);
+        const bool mine = h.id == selected;
+        if (mine && h.kind == HandleKind::Control && h.index == activeControl) {  // the picked control point
+            canvas.fillCircle(at, handlePx * 1.6, selectionColor);
+            canvas.strokeCircle(at, handlePx * 1.6, handleColor, 2.0);
+            continue;
+        }
+        const bool end = h.kind == HandleKind::Start || h.kind == HandleKind::End;
+        const double r = mine ? handlePx * 1.3 : handlePx;
+        canvas.fillCircle(at, r, Color{1, 1, 1, 1});
+        canvas.strokeCircle(at, r, handleColor, mine ? 2.0 : 1.5);
+        if (!end) canvas.fillCircle(at, r * 0.45, handleColor);  // middle, centre, rim
+    }
+}
+
+void SceneRenderer::drawSnapTargets(Canvas& canvas, const std::vector<Vec2>& targets,
+                                    const ViewTransform& view) const {
+    for (Vec2 t : targets) {
+        canvas.strokeCircle(view.toScreen(t), snapRingPx, snapColor, std::max(1.5, snapRingPx * 0.22));
+        canvas.fillCircle(view.toScreen(t), snapRingPx * 0.25, snapColor);
+    }
 }
 
 }  // namespace pensketch

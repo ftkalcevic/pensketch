@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "pensketch/canvas.h"
+#include "pensketch/edit.h"
 #include "pensketch/document.h"
 #include "pensketch/ink_controller.h"
 #include "pensketch/pressure.h"
@@ -29,6 +30,10 @@ public:
     bool showConstraints = true;
 
     Color eraserColor{0.85f, 0.2f, 0.2f, 0.9f};
+    Color snapColor{0.1f, 0.6f, 0.25f, 0.95f};  // ring at a line end the pen will join
+    double snapRingPx = 9.0;
+    double handlePx = 5.0;                      // radius of a drag handle dot
+    Color handleColor{0.15f, 0.35f, 0.85f, 1.f};
     Color fadedInkColor{0.75f, 0.75f, 0.78f, 1.f};
     Color selectionColor{0.95f, 0.55f, 0.1f, 1.f};
     Color geometryColor{0.1f, 0.35f, 0.8f, 1.f};
@@ -62,6 +67,16 @@ public:
     void drawLasso(Canvas& canvas, const std::vector<Vec2>& lasso, const ViewTransform& view) const;
     void drawEraserCursor(Canvas& canvas, Vec2 docPos, double radiusMm,
                           const ViewTransform& view) const;
+    // Editing: the selected piece highlighted, and the drag handles.
+    void drawSelectedPrimitive(Canvas& canvas, const Primitive& p, const ViewTransform& view) const;
+    void drawHandles(Canvas& canvas, const std::vector<Handle>& handles, PrimitiveId selected,
+                     const ViewTransform& view, int activeControl = -1) const;
+    // Where a dragged point is snapping: a ring on an end, a ring with a dot
+    // on a centre, a triangle on a line's middle, dashed guides when lining
+    // up, a small cross on a curve.
+    void drawSnap(Canvas& canvas, const Snap& snap, const ViewTransform& view) const;
+    // Rings at the line and arc ends a stroke will join (auto join).
+    void drawSnapTargets(Canvas& canvas, const std::vector<Vec2>& targets, const ViewTransform& view) const;
 };
 
 }  // namespace pensketch

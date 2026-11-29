@@ -79,6 +79,24 @@ private:
     std::vector<Constraint> afterC_;
 };
 
+// Several commands as one undo step (a stroke and the geometry it joined).
+class CompositeCommand final : public Command {
+public:
+    CompositeCommand(std::string name, std::vector<std::unique_ptr<Command>> parts)
+        : name_(std::move(name)), parts_(std::move(parts)) {}
+    void apply(Document& doc) override {
+        for (auto& p : parts_) p->apply(doc);
+    }
+    void revert(Document& doc) override {
+        for (auto it = parts_.rbegin(); it != parts_.rend(); ++it) (*it)->revert(doc);
+    }
+    std::string name() const override { return name_; }
+
+private:
+    std::string name_;
+    std::vector<std::unique_ptr<Command>> parts_;
+};
+
 class UndoStack {
 public:
     explicit UndoStack(std::size_t limit = 500) : limit_(limit) {}

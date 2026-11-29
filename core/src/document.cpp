@@ -43,7 +43,7 @@ std::optional<Document::Removed> Document::remove(StrokeId id) {
 
     std::vector<PrimitiveId> gone;
     for (std::size_t k = 0; k < geometry_.size(); ++k)
-        if (geometry_[k].source == id) {
+        if (geometry_[k].from(id)) {
             r.primitives.emplace_back(k, geometry_[k]);
             gone.push_back(geometry_[k].id);
         }
@@ -118,7 +118,7 @@ void Document::setGeometry(std::vector<Primitive> geometry, std::vector<Constrai
 
 bool Document::isConverted(StrokeId id) const {
     for (const auto& p : geometry_)
-        if (p.source == id) return true;
+        if (p.from(id)) return true;
     return false;
 }
 

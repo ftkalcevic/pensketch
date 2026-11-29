@@ -19,6 +19,12 @@ add_library(pensketch_core STATIC
   src/ribbon.cpp
   src/touch_sizes.cpp
   src/screen_size.cpp
+  src/touch_gesture.cpp
+  src/continuation.cpp
+  src/edit.cpp
+  src/edit_shape.cpp
+  src/action_bar.cpp
+  src/spline.cpp
 )
 target_include_directories(pensketch_core PUBLIC include)
 target_compile_features(pensketch_core PUBLIC cxx_std_17)

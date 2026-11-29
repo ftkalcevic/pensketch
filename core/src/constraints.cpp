@@ -19,7 +19,8 @@ const Primitive* findPrim(const std::vector<Primitive>& g, PrimitiveId id) {
 }
 
 bool isLine(const Primitive* p) { return p && p->kind == PrimitiveKind::Line; }
-bool isRound(const Primitive* p) { return p && p->kind != PrimitiveKind::Line; }
+bool isRound(const Primitive* p) { return p && p->isRound(); }
+bool isSpline(const Primitive* p) { return p && p->kind == PrimitiveKind::Spline; }
 
 struct NameEntry {
     ConstraintType type;
@@ -93,6 +94,13 @@ bool residuals(const std::vector<Primitive>& g, const Constraint& c, std::vector
         case ConstraintType::Tangent: {
             if (!b) return false;
             if (isLine(a) && isLine(b)) return false;
+            if (isSpline(a) || isSpline(b)) {
+                // Meeting smoothly at the given ends: the directions there line up.
+                if (c.r1 == PointRef::Centre || c.r2 == PointRef::Centre || !a->hasEnds() || !b->hasEnds()) return false;
+                const double s = std::min({length(*a), length(*b), 50.0});
+                out.push_back(cross(tangentAt(*a, c.r1), tangentAt(*b, c.r2)) * s);
+                return true;
+            }
             if (isLine(a) || isLine(b)) {
                 const Primitive* ln = isLine(a) ? a : b;
                 const Primitive* rd = isLine(a) ? b : a;
@@ -130,6 +138,7 @@ int varCount(const Primitive& p) {
         case PrimitiveKind::Line: return 4;
         case PrimitiveKind::Arc: return 7;
         case PrimitiveKind::Circle: return 3;
+        case PrimitiveKind::Spline: return static_cast<int>(2 * p.ctrl.size());
     }
     return 0;
 }
@@ -142,6 +151,12 @@ void readVars(const Primitive& p, double* v) {
             v[4] = p.centre.x; v[5] = p.centre.y; v[6] = p.radius;
             break;
         case PrimitiveKind::Circle: v[0] = p.centre.x; v[1] = p.centre.y; v[2] = p.radius; break;
+        case PrimitiveKind::Spline:
+            for (std::size_t i = 0; i < p.ctrl.size(); ++i) {
+                v[2 * i] = p.ctrl[i].x;
+                v[2 * i + 1] = p.ctrl[i].y;
+            }
+            break;
     }
 }
 
@@ -152,6 +167,10 @@ void writeVars(Primitive& p, const double* v) {
             p.a = {v[0], v[1]}; p.b = {v[2], v[3]}; p.centre = {v[4], v[5]}; p.radius = v[6];
             break;
         case PrimitiveKind::Circle: p.centre = {v[0], v[1]}; p.radius = v[2]; break;
+        case PrimitiveKind::Spline:
+            for (std::size_t i = 0; i < p.ctrl.size(); ++i) p.ctrl[i] = {v[2 * i], v[2 * i + 1]};
+            p.syncEnds();
+            break;
     }
 }
 
@@ -385,7 +404,7 @@ std::vector<Constraint> inferConstraints(const std::vector<Primitive>& g,
     for (std::size_t i = 0; i < g.size(); ++i)
         for (std::size_t j = i + 1; j < g.size(); ++j) {
             const Primitive &p = g[i], &q = g[j];
-            if (p.kind == PrimitiveKind::Line || q.kind == PrimitiveKind::Line) continue;
+            if (!p.isRound() || !q.isRound()) continue;
             if (!(inFocus(p) || inFocus(q))) continue;
             const double rmin = std::min(p.radius, q.radius);
             Constraint c;
@@ -507,6 +526,29 @@ SolveResult solveConnected(std::vector<Primitive>& g, const std::vector<Constrai
             for (std::size_t i = before; i < r.size(); ++i) s += r[i] * r[i];
             maxCons = std::max(maxCons, std::sqrt(s));
         }
+        for (const SolvePin& pin : opts.pins) {
+            const auto it = offset.find(pin.id);
+            if (it == offset.end()) continue;
+            const Primitive* p = nullptr;
+            for (std::size_t k : primIndex)
+                if (g[k].id == pin.id) p = &g[k];
+            if (!p) continue;
+            if (pin.ctrlIndex >= 0 && static_cast<std::size_t>(pin.ctrlIndex) < p->ctrl.size()) {
+                const Vec2 d = p->ctrl[static_cast<std::size_t>(pin.ctrlIndex)] - pin.pos;
+                r.push_back(d.x);
+                r.push_back(d.y);
+                maxCons = std::max(maxCons, length(d));
+            } else if (pin.isRadius) {
+                const double e = p->radius - pin.radius;
+                r.push_back(e);
+                maxCons = std::max(maxCons, std::fabs(e));
+            } else {
+                const Vec2 d = pointOf(*p, pin.ref) - pin.pos;
+                r.push_back(d.x);
+                r.push_back(d.y);
+                maxCons = std::max(maxCons, length(d));
+            }
+        }
         // Arcs must keep their ends on their circle.
         for (std::size_t k : primIndex) {
             const Primitive& p = g[k];
@@ -586,8 +628,9 @@ SolveResult solveConnected(std::vector<Primitive>& g, const std::vector<Constrai
         Primitive before = g[k];
         readVars(before, &x[offset[g[k].id]]);
         writeVars(before, &x0[offset[g[k].id]]);
-        const double was = before.kind == PrimitiveKind::Line ? length(before) : before.radius;
-        const double now = g[k].kind == PrimitiveKind::Line ? length(g[k]) : g[k].radius;
+        const bool byLength = before.kind == PrimitiveKind::Line || before.kind == PrimitiveKind::Spline;
+        const double was = byLength ? length(before) : before.radius;
+        const double now = byLength ? length(g[k]) : g[k].radius;
         if (was > 0 && now < 0.1 * was) res.converged = false;
     }
     return res;

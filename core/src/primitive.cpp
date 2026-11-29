@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "pensketch/spline.h"
+
 namespace pensketch {
 
 namespace {
@@ -50,15 +52,84 @@ Primitive Primitive::arcThrough(Vec2 a, Vec2 m, Vec2 b) {
     return p;
 }
 
+Primitive Primitive::spline(std::vector<Vec2> ctrl, bool closed) {
+    Primitive p;
+    p.kind = PrimitiveKind::Spline;
+    p.ctrl = std::move(ctrl);
+    p.closed = closed;
+    p.syncEnds();
+    return p;
+}
+
+void Primitive::syncEnds() {
+    if (kind != PrimitiveKind::Spline || ctrl.empty()) return;
+    a = closed ? splinePoint(ctrl, true, 0.0) : ctrl.front();
+    b = closed ? a : ctrl.back();
+    // A rough centre, for labels and the like.
+    Vec2 s{0, 0};
+    for (Vec2 c : ctrl) s = s + c;
+    centre = s / static_cast<double>(ctrl.size());
+}
+
 bool Primitive::operator==(const Primitive& o) const {
     return id == o.id && kind == o.kind && a == o.a && b == o.b && centre == o.centre &&
-           radius == o.radius && ccw == o.ccw && source == o.source && construction == o.construction;
+           radius == o.radius && ccw == o.ccw && source == o.source && alsoFrom == o.alsoFrom &&
+           construction == o.construction && ctrl == o.ctrl && closed == o.closed;
 }
+
+bool Primitive::from(StrokeId s) const {
+    if (source == s) return true;
+    for (StrokeId x : alsoFrom)
+        if (x == s) return true;
+    return false;
+}
+
+Primitive withEndAt(const Primitive& p, PointRef r, Vec2 q) {
+    if (p.kind == PrimitiveKind::Line) {
+        Primitive out = p;
+        (r == PointRef::Start ? out.a : out.b) = q;
+        return out;
+    }
+    if (p.kind == PrimitiveKind::Spline) {
+        // Move the end control point and its neighbour together: the end keeps its direction.
+        Primitive out = p;
+        const std::size_t n = out.ctrl.size();
+        if (out.closed || n < 2) return out;
+        const std::size_t e = r == PointRef::Start ? 0 : n - 1, nb = r == PointRef::Start ? 1 : n - 2;
+        const Vec2 delta = q - out.ctrl[e];
+        out.ctrl[e] = q;
+        if (n >= 4) out.ctrl[nb] = out.ctrl[nb] + delta;
+        out.syncEnds();
+        return out;
+    }
+    if (p.kind != PrimitiveKind::Arc) return p;
+    const Vec2 mid = pointAt(p, 0.5);
+    Primitive out = r == PointRef::Start ? Primitive::arcThrough(q, mid, p.b) : Primitive::arcThrough(p.a, mid, q);
+    out.id = p.id;
+    out.source = p.source;
+    out.alsoFrom = p.alsoFrom;
+    out.construction = p.construction;
+    return out;
+}
+
+namespace {
+double splineLength(const Primitive& p) {
+    double len = 0;
+    Vec2 prev = pointAt(p, 0.0);
+    for (int i = 1; i <= 256; ++i) {
+        const Vec2 q = pointAt(p, i / 256.0);
+        len += distance(prev, q);
+        prev = q;
+    }
+    return len;
+}
+}  // namespace
 
 double sweep(const Primitive& p) {
     switch (p.kind) {
         case PrimitiveKind::Circle: return 2.0 * kPi;
-        case PrimitiveKind::Line: return 0.0;
+        case PrimitiveKind::Line:
+        case PrimitiveKind::Spline: return 0.0;
         case PrimitiveKind::Arc: {
             const double s = wrapPositive(angleOf(p.b - p.centre) - angleOf(p.a - p.centre));
             return p.ccw ? s : s - 2.0 * kPi;
@@ -72,6 +143,7 @@ double length(const Primitive& p) {
         case PrimitiveKind::Line: return distance(p.a, p.b);
         case PrimitiveKind::Arc: return std::fabs(sweep(p)) * p.radius;
         case PrimitiveKind::Circle: return 2.0 * kPi * p.radius;
+        case PrimitiveKind::Spline: return splineLength(p);
     }
     return 0.0;
 }
@@ -87,6 +159,8 @@ Vec2 pointAt(const Primitive& p, double t) {
             const double ang = 2.0 * kPi * t;
             return p.centre + Vec2{std::cos(ang), std::sin(ang)} * p.radius;
         }
+        case PrimitiveKind::Spline:
+            return splinePoint(p.ctrl, p.closed, p.closed ? t - std::floor(t) : t);
     }
     return {};
 }
@@ -96,6 +170,7 @@ Vec2 pointOf(const Primitive& p, PointRef r) {
         case PointRef::Start: return p.kind == PrimitiveKind::Circle ? p.centre : p.a;
         case PointRef::End: return p.kind == PrimitiveKind::Circle ? p.centre : p.b;
         case PointRef::Centre:
+            if (p.kind == PrimitiveKind::Spline) return pointAt(p, 0.5);
             return p.kind == PrimitiveKind::Line ? (p.a + p.b) * 0.5 : p.centre;
     }
     return {};
@@ -103,6 +178,16 @@ Vec2 pointOf(const Primitive& p, PointRef r) {
 
 Vec2 tangentAt(const Primitive& p, PointRef r) {
     if (p.kind == PrimitiveKind::Line) return normalized(p.b - p.a);
+    if (p.kind == PrimitiveKind::Spline) {
+        // Clamped: the curve leaves along the first leg of the control polygon.
+        const std::size_t n = p.ctrl.size();
+        if (!p.closed && n >= 2) {
+            const Vec2 d = r == PointRef::End ? p.ctrl[n - 1] - p.ctrl[n - 2] : p.ctrl[1] - p.ctrl[0];
+            if (length(d) > 1e-12) return normalized(d);
+        }
+        const double t = r == PointRef::End ? 1.0 : 0.0, h = 1e-4;
+        return normalized(r == PointRef::End ? pointAt(p, t) - pointAt(p, t - h) : pointAt(p, t + h) - pointAt(p, t));
+    }
     const Vec2 pt = r == PointRef::End ? p.b : p.a;
     const Vec2 radial = normalized(pt - p.centre);
     // Travelling with increasing angle in a y-down frame: perp() gives (-y, x),
@@ -113,6 +198,16 @@ Vec2 tangentAt(const Primitive& p, PointRef r) {
 
 std::vector<Vec2> toPolyline(const Primitive& p, double maxSegmentMm) {
     if (p.kind == PrimitiveKind::Line) return {p.a, p.b};
+    if (p.kind == PrimitiveKind::Spline) {
+        const int n = std::clamp(static_cast<int>(std::ceil(length(p) / std::max(maxSegmentMm, 1e-3))), 48, 2000);
+        std::vector<Vec2> out;
+        for (int i = 0; i <= n; ++i) out.push_back(pointAt(p, p.closed && i == n ? 0.0 : static_cast<double>(i) / n));
+        if (!p.closed && !p.ctrl.empty()) {
+            out.front() = p.ctrl.front();
+            out.back() = p.ctrl.back();
+        }
+        return out;
+    }
     const double len = length(p);
     const int minSeg = p.kind == PrimitiveKind::Circle ? 24 : 4;
     const int n = std::clamp(static_cast<int>(std::ceil(len / std::max(maxSegmentMm, 1e-3))), minSeg, 2000);
@@ -130,6 +225,12 @@ double distanceTo(const Primitive& p, Vec2 q) {
     switch (p.kind) {
         case PrimitiveKind::Line: return distancePointSegment(q, p.a, p.b);
         case PrimitiveKind::Circle: return std::fabs(distance(q, p.centre) - p.radius);
+        case PrimitiveKind::Spline: {
+            const auto poly = toPolyline(p, std::max(length(p) / 400.0, 1e-3));
+            double best = 1e300;
+            for (std::size_t i = 0; i + 1 < poly.size(); ++i) best = std::min(best, distancePointSegment(q, poly[i], poly[i + 1]));
+            return best;
+        }
         case PrimitiveKind::Arc: {
             // On the arc's angular range: radial distance; otherwise the nearer end.
             const double s = sweep(p);

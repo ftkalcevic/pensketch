@@ -49,6 +49,19 @@ enum CommandId : int {
     kCmdZoomOut,
     kCmdScreenSize = 500,
     kCmdScreenInfo,
+    kCmdAutoJoin,
+    kCmdPieceLineArc = 600,
+    kCmdPieceMerge,
+    kCmdPieceUnconstrain,
+    kCmdPieceDelete,
+    kCmdPieceToSpline,
+    kCmdShapeLine,
+    kCmdShapeArc,
+    kCmdShapeSpline,
+    kCmdShapeNone,
+    kCmdSnap,
+    kCmdPointDelete,
+    kCmdPointAdd,
 };
 
 constexpr UINT_PTR kReadoutTimer = 1;
@@ -105,8 +118,24 @@ HMENU buildMenu() {
     AppendMenuW(sketch, MF_STRING, kCmdCleanUp, L"&Clean up into geometry\tC");
     AppendMenuW(sketch, MF_STRING, kCmdAccept, L"&Accept suggestions\tEnter");
     AppendMenuW(sketch, MF_STRING, kCmdRejectAll, L"&Reject all suggestions\tEsc");
+    AppendMenuW(sketch, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(sketch, MF_STRING, kCmdPieceLineArc, L"Selected piece: next shape (line, arc, spline, none)\tL");
+    HMENU shape = CreatePopupMenu();
+    AppendMenuW(shape, MF_STRING, kCmdShapeLine, L"&Line (or circle)");
+    AppendMenuW(shape, MF_STRING, kCmdShapeArc, L"&Arc");
+    AppendMenuW(shape, MF_STRING, kCmdShapeSpline, L"&Spline");
+    AppendMenuW(shape, MF_STRING, kCmdShapeNone, L"&None (back to ink)");
+    AppendMenuW(sketch, MF_POPUP, reinterpret_cast<UINT_PTR>(shape), L"Selected piece: ma&ke it");
+    AppendMenuW(sketch, MF_STRING, kCmdPieceToSpline, L"Selected pieces: join into one s&pline\tP");
+    AppendMenuW(sketch, MF_STRING, kCmdPointAdd, L"Spline: add a control point");
+    AppendMenuW(sketch, MF_STRING, kCmdPointDelete, L"Spline: delete the picked control point\tDel");
+    AppendMenuW(sketch, MF_STRING, kCmdPieceMerge, L"Selected piece: &merge with neighbour\tM");
+    AppendMenuW(sketch, MF_STRING, kCmdPieceUnconstrain, L"Selected piece: remove co&nstraints");
+    AppendMenuW(sketch, MF_STRING, kCmdPieceDelete, L"Selected piece: &delete\tDel");
 
     HMENU options = CreatePopupMenu();
+    AppendMenuW(options, MF_STRING, kCmdAutoJoin, L"&Auto join (draw on from line ends)");
+    AppendMenuW(options, MF_STRING, kCmdSnap, L"S&nap while dragging (barrel button suspends)");
     AppendMenuW(options, MF_STRING, kCmdScreenSize, L"&Screen size...");
     AppendMenuW(options, MF_STRING, kCmdScreenInfo, L"Screen &info...");
 
@@ -144,6 +173,10 @@ HACCEL buildAccelerators() {
         {FVIRTKEY, 'C', kCmdCleanUp},
         {FVIRTKEY, VK_RETURN, kCmdAccept},
         {FVIRTKEY, VK_ESCAPE, kCmdEscape},
+        {FVIRTKEY, VK_DELETE, kCmdPieceDelete},
+        {FVIRTKEY, 'L', kCmdPieceLineArc},
+        {FVIRTKEY, 'M', kCmdPieceMerge},
+        {FVIRTKEY, 'P', kCmdPieceToSpline},
         {FVIRTKEY, 'V', kCmdCycleView},
         {FVIRTKEY, 'K', kCmdShowConstraints},
     };
@@ -183,7 +216,9 @@ std::vector<RibbonGroup> buildRibbonGroups() {
                   {kCmdZoomIn, "Zoom in", glyph(0xE8A3)},
                   {kCmdZoomOut, "Zoom out", glyph(0xE71F)},
                   {kCmdResetView, "100%", glyph(0xE9A6)}}},
-        {"Options", {{kCmdTouchDraws, "Fingers draw", glyph(0xE815)},
+        {"Options", {{kCmdAutoJoin, "Auto join", glyph(0xE71B)},
+                     {kCmdSnap, "Snap", glyph(0xE7C9)},
+                     {kCmdTouchDraws, "Fingers draw", glyph(0xE815)},
                      {kCmdReadout, "Readout", glyph(0xE9D9)},
                      {kCmdScreenSize, "Screen size", glyph(0xE7F4)},
                      {kCmdScreenInfo, "Screen info", glyph(0xE946)}}},
@@ -251,10 +286,22 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
             monitor_ = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
             applyDpiSizes();
             ribbon_ = Ribbon(buildRibbonGroups());
+            bar_ = ActionBar({{kCmdPieceLineArc, "Line/Arc", glyph(0xE8AB)},
+                              {kCmdPieceMerge, "Merge", glyph(0xEA3C)},
+                              {kCmdPieceUnconstrain, "Free", glyph(0xE894)},
+                              {kCmdPieceDelete, "Delete", glyph(0xE74D)}});
             layoutRibbon();
             view_.setPan({0, ribbon_.height()});  // the page starts below the ribbon
             // Pen and touch arrive as WM_POINTER; the mouse keeps WM_MOUSE*.
             EnableMouseInPointer(FALSE);
+            // No press-and-hold rings or tap ripples from Windows: taps and
+            // holds are the app's (label taps, slow pen strokes).
+            for (FEEDBACK_TYPE f : {FEEDBACK_TOUCH_TAP, FEEDBACK_TOUCH_DOUBLETAP, FEEDBACK_TOUCH_PRESSANDHOLD,
+                                    FEEDBACK_TOUCH_RIGHTTAP, FEEDBACK_GESTURE_PRESSANDTAP, FEEDBACK_PEN_TAP,
+                                    FEEDBACK_PEN_DOUBLETAP, FEEDBACK_PEN_PRESSANDHOLD, FEEDBACK_PEN_RIGHTTAP}) {
+                BOOL off = FALSE;
+                SetWindowFeedbackSetting(hwnd_, f, 0, sizeof off, &off);
+            }
             SetTimer(hwnd_, kReadoutTimer, 250, nullptr);  // refreshes the rate readout
             updateTitle();
             updateMenu();
@@ -326,7 +373,7 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_POINTERENTER:
         case WM_POINTERLEAVE:
         case WM_POINTERCAPTURECHANGED: {
-            if (ribbonPointer(msg, wp, lp) || touchGesture(msg, wp, lp)) return 0;
+            if (ribbonPointer(msg, wp, lp) || barPointer(msg, wp, lp) || touchGesture(msg, wp, lp)) return 0;
             int samples = 0;
             if (input_ && input_->translatePointer(msg, wp, lp, view_, events, samples)) {
                 if (samples > 0) stats_.addMessage(input_->nowMs(), samples);
@@ -339,7 +386,7 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP:
         case WM_MOUSEMOVE:
-            if (ribbonMouse(msg, wp, lp)) return 0;
+            if (ribbonMouse(msg, wp, lp) || barMouse(msg, lp)) return 0;
             if (panning_ && msg == WM_MOUSEMOVE) {
                 const POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 view_.panBy({static_cast<double>(p.x - panLast_.x), static_cast<double>(p.y - panLast_.y)});
@@ -447,6 +494,116 @@ void MainWindow::syncInkScale() {
     const LabelSizes ls = labelSizes(display_.pxPerMm, view_);
     ink_.labelRadiusMm = view_.lengthToDocument(renderer_.labelRadiusPx);
     ink_.tapRadiusMm = std::max(ls.tapRadiusDocMm, ink_.labelRadiusMm);
+    // Auto join snaps to line ends within 3.5 mm on the glass.
+    ink_.cont.snapMm = view_.lengthToDocument(3.5 * display_.pxPerMm);
+    renderer_.snapRingPx = std::max(6.0, 1.6 * display_.pxPerMm);
+    // Editing: handles are dots ~2 mm across with a ~3.5 mm reach; accepted
+    // constraint labels are drawn beside their anchor (see SceneRenderer).
+    ink_.handleRadiusMm = view_.lengthToDocument(3.5 * display_.pxPerMm);
+    renderer_.handlePx = std::max(4.0, 1.0 * display_.pxPerMm);
+    const double clr = renderer_.constraintLabelRadiusPx > 0 ? renderer_.constraintLabelRadiusPx
+                                                             : renderer_.labelRadiusPx * 0.7;
+    ink_.constraintLabelsShown = renderer_.showConstraints && renderer_.mode != DisplayMode::Ink;
+    ink_.constraintLabelOffsetMm = view_.lengthToDocument(clr * 1.6);
+    ink_.constraintLabelRadiusMm = view_.lengthToDocument(std::max(clr * 1.3, 4.5 * display_.pxPerMm));
+}
+
+void MainWindow::layoutActionBar() {
+    const Primitive* p = doc_.findPrimitive(ink_.selectedPrimitive());
+    const bool group = ink_.selectedPieces().size() >= 2;
+    if ((!p && !group) || ink_.tool() != Tool::Select || ink_.dragging() || renderer_.mode == DisplayMode::Ink) {
+        bar_.hide();
+        return;
+    }
+    Rect b;
+    if (group) {
+        bar_.setButtons({{kCmdPieceToSpline, "One spline", glyph(0xE76F)}});
+        for (PrimitiveId id : ink_.selectedPieces())
+            if (const Primitive* q = doc_.findPrimitive(id)) b.addRect(bounds(*q));
+    } else {
+        // The shape button says what a tap will make it.
+        const std::string next = std::string("To ") + shapeName(ink_.nextShapeOfSelected());
+        std::vector<RibbonButton> buttons{{kCmdPieceLineArc, next, glyph(0xE8AB)}};
+        if (p->kind == PrimitiveKind::Spline) {
+            buttons.push_back({kCmdPointAdd, "Add point", glyph(0xE710)});
+            buttons.push_back({kCmdPointDelete, "Del point", glyph(0xE738)});
+        }
+        buttons.push_back({kCmdPieceMerge, "Merge", glyph(0xEA3C)});
+        buttons.push_back({kCmdPieceUnconstrain, "Free", glyph(0xE894)});
+        buttons.push_back({kCmdPieceDelete, "Delete", glyph(0xE74D)});
+        bar_.setButtons(std::move(buttons));
+        b = bounds(*p);
+    }
+    Rect anchor;
+    anchor.add(view_.toScreen({b.minX, b.minY}));
+    anchor.add(view_.toScreen({b.maxX, b.maxY}));
+    RECT rc;
+    GetClientRect(hwnd_, &rc);
+    Rect viewport;
+    viewport.add({0, ribbon_.height()});
+    viewport.add({static_cast<double>(rc.right), static_cast<double>(rc.bottom)});
+    const double buttonPx = std::max(52.0 * view_.dpi() / 96.0, 11.0 * display_.pxPerMm);
+    bar_.layout(anchor.inflated(renderer_.handlePx * 2.0), buttonPx, viewport);
+}
+
+bool MainWindow::barPointer(UINT msg, WPARAM wp, LPARAM lp) {
+    const UINT32 id = GET_POINTERID_WPARAM(wp);
+    switch (msg) {
+        case WM_POINTERDOWN: {
+            const Vec2 p = clientPoint(lp);
+            if (!bar_.contains(p)) return false;
+            barPointerId_ = id;
+            bar_.press(p);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return true;
+        }
+        case WM_POINTERUPDATE:
+            if (id == barPointerId_) return true;
+            return !IS_POINTER_INCONTACT_WPARAM(wp) && bar_.contains(clientPoint(lp));  // a pen hovering over it
+        case WM_POINTERUP: {
+            if (id != barPointerId_) return false;
+            barPointerId_ = kNoPointer;
+            const auto cmd = bar_.release(clientPoint(lp), [this](int c) { return commandState(c); });
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            if (cmd) onCommand(*cmd);
+            return true;
+        }
+        case WM_POINTERLEAVE:
+        case WM_POINTERCAPTURECHANGED:
+            if (id != barPointerId_) return false;
+            barPointerId_ = kNoPointer;
+            bar_.cancelPress();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool MainWindow::barMouse(UINT msg, LPARAM lp) {
+    const Vec2 p{static_cast<double>(GET_X_LPARAM(lp)), static_cast<double>(GET_Y_LPARAM(lp))};
+    switch (msg) {
+        case WM_LBUTTONDOWN:
+            if (!bar_.contains(p)) return false;
+            barMouseDown_ = true;
+            bar_.press(p);
+            SetCapture(hwnd_);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return true;
+        case WM_LBUTTONUP: {
+            if (!barMouseDown_) return false;
+            barMouseDown_ = false;
+            ReleaseCapture();
+            const auto cmd = bar_.release(p, [this](int c) { return commandState(c); });
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            if (cmd) onCommand(*cmd);
+            return true;
+        }
+        case WM_MOUSEMOVE:
+            return barMouseDown_;
+        default:
+            return false;
+    }
 }
 
 void MainWindow::onMouseWheel(WPARAM wp, LPARAM lp, bool horizontal) {
@@ -494,12 +651,23 @@ void MainWindow::onPaint() {
             if (preview.solve.converged) renderer_.drawPreview(canvas_, preview.geometry, view_);
             renderer_.drawSuggestions(canvas_, doc_, ink_.suggestions(), ink_.suggestionLabels(), view_);
         }
+        renderer_.drawSnapTargets(canvas_, ink_.snapTargets(), view_);
+        if (renderer_.mode != DisplayMode::Ink) {
+            if (const Primitive* sel = doc_.findPrimitive(ink_.selectedPrimitive()))
+                renderer_.drawSelectedPrimitive(canvas_, *sel, view_);
+            for (PrimitiveId pid : ink_.selectedPieces())
+                if (const Primitive* q = doc_.findPrimitive(pid)) renderer_.drawSelectedPrimitive(canvas_, *q, view_);
+            renderer_.drawHandles(canvas_, ink_.handles(), ink_.selectedPrimitive(), view_, ink_.activeControl());
+            if (auto s = ink_.dragSnap()) renderer_.drawSnap(canvas_, *s, view_);
+        }
         if (auto c = ink_.eraserCursor()) renderer_.drawEraserCursor(canvas_, *c, ink_.eraserRadiusMm, view_);
         if (showReadout_) {
             const float scale = static_cast<float>(view_.dpi() / 96.0);
             canvas_.drawText(readoutText(), 10.f * scale, static_cast<float>(ribbon_.height()) + 8.f * scale,
                              900.f * scale, kText);
         }
+        layoutActionBar();
+        bar_.draw(canvas_, [this](int id) { return commandState(id); });
         ribbon_.draw(canvas_, [this](int id) { return commandState(id); });
         canvas_.endFrame();
     }
@@ -558,6 +726,12 @@ std::wstring MainWindow::readoutText() {
     } else if (!status_.empty()) {
         text += L"\n" + status_;
     }
+    if (ink_.tool() == Tool::Select)
+        text += ink_.selectedPrimitive()
+                    ? L"\nPiece selected: drag its dots to reshape; tap it again (or the bar's first button) for the next shape: line, arc, spline, none. Bar: Merge, Free (remove its constraints, keep joins), Delete."
+                    : !ink_.selectedPieces().empty()
+                        ? L"\nPieces selected: \"One spline\" (P) joins a chain of them into one spline."
+                        : L"\nSelect: drag a dot at a line end to reshape (the shape follows); tap a piece to select it; lasso pieces to join them into a spline; tap a constraint label (K) to delete it.";
     return text +
            L"\nC cleans up ink into geometry.  S selects (lasso or tap), D draws, E erases (or the pen's eraser end; mouse: Shift+drag).  "
            L"One finger pans, two fingers zoom (unless fingers draw).  Right-drag pans, Ctrl+wheel zooms.  F2 hides this.";
@@ -585,6 +759,15 @@ void MainWindow::onCommand(int id) {
         case kCmdThicker: ink_.style.widthMm = std::min(10.0, ink_.style.widthMm * 1.25); break;
         case kCmdTouchDraws: ink_.touchDraws = !ink_.touchDraws; break;
         case kCmdScreenSize: screenSizeDialog(); break;
+        case kCmdAutoJoin: ink_.autoJoin = !ink_.autoJoin; break;
+        case kCmdSnap: ink_.snapDrag = !ink_.snapDrag; break;
+        case kCmdPointDelete:
+            status_ = ink_.deleteControlPoint() ? L"Deleted the control point; the curve was smoothed with one fewer."
+                                                : L"Tap one of the spline's inner control points first (it needs at least 4).";
+            break;
+        case kCmdPointAdd:
+            if (ink_.addControlPoint()) status_ = L"Added a control point (the shape is kept).";
+            break;
         case kCmdScreenInfo:
             applyDpiSizes();  // fresh facts, in case monitors changed
             showScreenInfo(hwnd_, screenInfoReport(hwnd_, display_, settings_));
@@ -638,9 +821,52 @@ void MainWindow::onCommand(int id) {
         case kCmdRejectAll:
             ink_.dismissSuggestions();
             break;
+        case kCmdPieceLineArc:
+        case kCmdShapeLine:
+        case kCmdShapeArc:
+        case kCmdShapeSpline:
+        case kCmdShapeNone: {
+            ShapeKind k = ink_.nextShapeOfSelected();
+            if (id == kCmdShapeArc) k = ShapeKind::Arc;
+            if (id == kCmdShapeSpline) k = ShapeKind::Spline;
+            if (id == kCmdShapeNone) k = ShapeKind::None;
+            if (id == kCmdShapeLine) {
+                const Primitive* sel = doc_.findPrimitive(ink_.selectedPrimitive());
+                k = sel && !sel->hasEnds() ? ShapeKind::Circle : ShapeKind::Line;
+            }
+            const bool ok = ink_.setSelectedShape(k);
+            status_ = !ok ? L"That shape doesn't fit this piece."
+                      : k == ShapeKind::None ? L"Back to ink: the fit was taken away (Clean up fits it again)."
+                                             : std::wstring(L"Changed to: ") + widen(shapeName(k)) + L".";
+            break;
+        }
+        case kCmdPieceToSpline:
+            status_ = ink_.convertSelectedToSpline() ? L"Joined into one spline."
+                                                     : L"Lasso two or more pieces joined end to end first.";
+            break;
+        case kCmdPieceMerge:
+            status_ = ink_.mergeSelected() ? L"Merged with its neighbour."
+                                           : L"Nothing to merge: it needs a neighbour in line (or on the same circle).";
+            break;
+        case kCmdPieceUnconstrain: {
+            const int n = ink_.removeSelectedConstraints();
+            wchar_t s[80];
+            std::swprintf(s, 80, L"Removed %d constraints (joins kept).", n);
+            status_ = s;
+            break;
+        }
+        case kCmdPieceDelete:
+            // With a spline's control point picked, Del deletes that point.
+            if (ink_.canDeleteControlPoint()) {
+                ink_.deleteControlPoint();
+                status_ = L"Deleted the control point; the curve was smoothed with one fewer.";
+            } else if (ink_.deleteSelectedPrimitive()) {
+                status_ = L"Deleted the piece (Ctrl+Z brings it back).";
+            }
+            break;
         case kCmdEscape:
             if (!ink_.suggestions().empty()) ink_.dismissSuggestions();
-            else if (!ink_.selection().empty()) ink_.clearSelection();
+            else if (!ink_.selection().empty() || ink_.selectedPrimitive()) ink_.clearSelection();
             else ink_.setTool(Tool::Draw);
             break;
     }
@@ -679,9 +905,11 @@ void MainWindow::screenSizeDialog() {
 void MainWindow::updateMenu() {
     if (!menu_) return;
     static const int kItems[] = {kCmdUndo,       kCmdRedo,        kCmdClear,           kCmdReadout,
-                                 kCmdTouchDraws, kCmdShowInk,     kCmdShowBoth,        kCmdShowGeometry,
+                                 kCmdTouchDraws, kCmdAutoJoin, kCmdShowInk,     kCmdShowBoth,        kCmdShowGeometry,
                                  kCmdShowConstraints, kCmdToolDraw, kCmdToolSelect,    kCmdToolErase,
-                                 kCmdAccept,     kCmdRejectAll};
+                                 kCmdAccept,     kCmdRejectAll,   kCmdPieceLineArc,    kCmdPieceMerge,
+                                 kCmdPieceUnconstrain, kCmdPieceDelete, kCmdPieceToSpline, kCmdSnap,
+                                 kCmdPointAdd,   kCmdPointDelete};
     for (int id : kItems) {
         const RibbonButtonState st = commandState(id);
         EnableMenuItem(menu_, static_cast<UINT>(id), MF_BYCOMMAND | (st.enabled ? MF_ENABLED : MF_GRAYED));
@@ -701,6 +929,31 @@ RibbonButtonState MainWindow::commandState(int id) const {
         case kCmdRejectAll: st.enabled = !ink_.suggestions().empty(); break;
         case kCmdReadout: st.checked = showReadout_; break;
         case kCmdTouchDraws: st.checked = ink_.touchDraws; break;
+        case kCmdAutoJoin: st.checked = ink_.autoJoin; break;
+        case kCmdSnap: st.checked = ink_.snapDrag; break;
+        case kCmdPointDelete: st.enabled = ink_.canDeleteControlPoint(); break;
+        case kCmdPointAdd: {
+            const Primitive* p = doc_.findPrimitive(ink_.selectedPrimitive());
+            st.enabled = p && p->kind == PrimitiveKind::Spline;
+            break;
+        }
+        case kCmdPieceLineArc: {
+            const Primitive* p = doc_.findPrimitive(ink_.selectedPrimitive());
+            st.enabled = p != nullptr;  // every piece has a next shape (a circle: spline, none)
+            break;
+        }
+        case kCmdPieceMerge: st.enabled = ink_.canMergeSelected(); break;
+        case kCmdPieceToSpline: st.enabled = ink_.canConvertToSpline(); break;
+        case kCmdShapeLine:
+        case kCmdShapeSpline:
+        case kCmdShapeNone: st.enabled = ink_.selectedPrimitive() != 0; break;
+        case kCmdShapeArc: {
+            const Primitive* p = doc_.findPrimitive(ink_.selectedPrimitive());
+            st.enabled = p && p->hasEnds();
+            break;
+        }
+        case kCmdPieceUnconstrain:
+        case kCmdPieceDelete: st.enabled = ink_.selectedPrimitive() != 0; break;
         case kCmdShowInk: st.checked = renderer_.mode == DisplayMode::Ink; break;
         case kCmdShowBoth: st.checked = renderer_.mode == DisplayMode::InkAndGeometry; break;
         case kCmdShowGeometry: st.checked = renderer_.mode == DisplayMode::Geometry; break;
@@ -755,7 +1008,7 @@ bool MainWindow::ribbonPointer(UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_POINTERUP: {
             if (id != ribbonPointerId_) return false;
-            ribbonPointerId_ = 0;
+            ribbonPointerId_ = kNoPointer;
             const auto cmd = ribbon_.release(clientPoint(lp), [this](int c) { return commandState(c); });
             InvalidateRect(hwnd_, nullptr, FALSE);
             if (cmd) onCommand(*cmd);
@@ -765,7 +1018,7 @@ bool MainWindow::ribbonPointer(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_POINTERCAPTURECHANGED:
             if (ribbon_.leave()) InvalidateRect(hwnd_, nullptr, FALSE);
             if (id != ribbonPointerId_) return false;
-            ribbonPointerId_ = 0;
+            ribbonPointerId_ = kNoPointer;
             ribbon_.cancelPress();
             InvalidateRect(hwnd_, nullptr, FALSE);
             return true;
@@ -812,44 +1065,46 @@ bool MainWindow::ribbonMouse(UINT msg, WPARAM wp, LPARAM lp) {
 
 bool MainWindow::touchGesture(UINT msg, WPARAM wp, LPARAM lp) {
     const UINT32 id = GET_POINTERID_WPARAM(wp);
-    const auto it = touches_.find(id);
-    if (it == touches_.end()) {
+    const double now = input_ ? input_->nowMs() : 0.0;
+    if (!gesture_.tracking(id)) {
         if (msg != WM_POINTERDOWN) return false;
         POINTER_INPUT_TYPE type = PT_POINTER;
         if (!GetPointerType(id, &type) || type != PT_TOUCH) return false;
+        const Vec2 p = clientPoint(lp);
+        // A finger on a handle (Select tool) drags it, through the ink controller.
+        syncInkScale();
+        const Vec2 doc = view_.toDocument(p);
+        if (gesture_.fingers() == 0 && !ink_.penInRange() && ink_.handleAt(doc)) return false;
+        // A finger on a suggestion label, a constraint label or a piece may be
+        // a tap, so it must not start a pan (or a stroke) until it has moved off.
+        const bool onLabel = ink_.tappableAt(doc);
         // Fingers that draw go to the ink; a palm while the pen is near is ignored.
-        if (ink_.touchDraws) return false;
-        if (ink_.penInRange() || touches_.size() >= 2) return true;
-        touches_[id] = clientPoint(lp);
+        if (ink_.touchDraws && !onLabel && gesture_.fingers() == 0) return false;
+        if (ink_.penInRange()) return true;
+        gesture_.params.slopPx = 3.0 * display_.pxPerMm;  // 3 mm on the glass
+        gesture_.down(id, p, now, onLabel);
         return true;
     }
+    TouchGesture::Output out;
     switch (msg) {
-        case WM_POINTERUPDATE: {
-            const Vec2 p = clientPoint(lp);
-            if (touches_.size() == 1) {
-                view_.panBy(p - it->second);
-            } else {
-                Vec2 other;
-                for (const auto& kv : touches_)
-                    if (kv.first != id) other = kv.second;
-                const Vec2 oldMid = (it->second + other) * 0.5, newMid = (p + other) * 0.5;
-                const double oldD = distance(it->second, other), newD = distance(p, other);
-                view_.panBy(newMid - oldMid);
-                if (oldD > 1.0 && newD > 1.0) view_.zoomAbout(newMid, newD / oldD);
-            }
-            it->second = p;
-            canvas_.invalidateCache();
-            InvalidateRect(hwnd_, nullptr, FALSE);
-            return true;
-        }
-        case WM_POINTERUP:
+        case WM_POINTERUPDATE: out = gesture_.move(id, clientPoint(lp), now); break;
+        case WM_POINTERUP: out = gesture_.up(id, clientPoint(lp), now); break;
         case WM_POINTERLEAVE:
-        case WM_POINTERCAPTURECHANGED:
-            touches_.erase(it);
-            return true;
-        default:
-            return true;
+        case WM_POINTERCAPTURECHANGED: gesture_.cancel(id); return true;
+        default: return true;
     }
+    if (out.changed()) {
+        view_.panBy(out.pan);
+        if (out.zoom != 1.0) view_.zoomAbout(out.zoomCentre, out.zoom);
+        canvas_.invalidateCache();
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+    if (out.tap && ink_.tapAt(view_.toDocument(*out.tap))) {
+        afterChange();
+        updateMenu();
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+    return true;
 }
 
 void MainWindow::zoomBy(double factor) {

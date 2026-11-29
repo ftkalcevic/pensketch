@@ -10,7 +10,10 @@
 
 namespace pensketch {
 
-enum class PrimitiveKind : std::uint8_t { Line, Arc, Circle };
+// Spline: a cubic B-spline (see spline.h), open or closed, through no fixed
+// points but shaped by its control points; only made on request, never by
+// Clean up.
+enum class PrimitiveKind : std::uint8_t { Line, Arc, Circle, Spline };
 
 using PrimitiveId = std::uint64_t;
 
@@ -28,15 +31,26 @@ struct Primitive {
     // increasing atan2 angle (in document coordinates).
     bool ccw = true;
     StrokeId source = 0;        // the ink stroke it was fitted from
+    // Other strokes it now also stands for (after merging pieces drawn in
+    // different strokes). Erasing any of them erases this primitive.
+    std::vector<StrokeId> alsoFrom;
     bool construction = false;  // reserved for step 4
+    // Spline only: control points (open: the curve starts at the first and
+    // ends at the last, which a and b repeat), and whether it is closed.
+    std::vector<Vec2> ctrl;
+    bool closed = false;
 
     static Primitive line(Vec2 a, Vec2 b);
     static Primitive circle(Vec2 centre, double radius);
     // Arc through three points (start, any point on the arc, end). Returns a
     // line from a to b when the points are (nearly) collinear.
     static Primitive arcThrough(Vec2 a, Vec2 onArc, Vec2 b);
+    static Primitive spline(std::vector<Vec2> ctrl, bool closed = false);
+    void syncEnds();  // spline: a and b from the control points
 
-    bool hasEnds() const { return kind != PrimitiveKind::Circle; }
+    bool hasEnds() const { return kind == PrimitiveKind::Line || kind == PrimitiveKind::Arc || (kind == PrimitiveKind::Spline && !closed); }
+    bool isRound() const { return kind == PrimitiveKind::Arc || kind == PrimitiveKind::Circle; }
+    bool from(StrokeId s) const;  // source or one of alsoFrom
     bool operator==(const Primitive& o) const;
 };
 
@@ -55,5 +69,8 @@ Vec2 tangentAt(const Primitive& p, PointRef r);
 std::vector<Vec2> toPolyline(const Primitive& p, double maxSegmentMm);
 double distanceTo(const Primitive& p, Vec2 q);
 Rect bounds(const Primitive& p);
+// The primitive with its start (or end) moved to q, keeping its shape as far
+// as it can: a line moves that end, an arc keeps passing through its middle.
+Primitive withEndAt(const Primitive& p, PointRef r, Vec2 q);
 
 }  // namespace pensketch

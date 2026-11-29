@@ -1,5 +1,7 @@
 #include "pensketch/sketch_io.h"
 
+#include "pensketch/spline.h"
+
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -122,8 +124,27 @@ json::Value documentToJson(const Document& doc) {
                 g.set("centre", vecToJson(p.centre));
                 g.set("radius", roundTo(p.radius, 1e-4));
                 break;
+            case PrimitiveKind::Spline: {
+                // Version 3: a cubic B-spline. Knots are uniform (clamped when
+                // open, periodic when closed); written out for other programs.
+                g.set("type", "spline");
+                g.set("degree", kSplineDegree);
+                g.set("closed", p.closed);
+                json::Array cps;
+                for (Vec2 c : p.ctrl) cps.push_back(vecToJson(c));
+                g.set("control", std::move(cps));
+                json::Array knots;
+                for (double k : splineKnots(p.ctrl.size(), p.closed)) knots.push_back(roundTo(k, 1e-9));
+                g.set("knots", std::move(knots));
+                break;
+            }
         }
         if (p.source) g.set("stroke", static_cast<unsigned long long>(p.source));
+        if (!p.alsoFrom.empty()) {
+            json::Array also;
+            for (StrokeId s : p.alsoFrom) also.push_back(static_cast<unsigned long long>(s));
+            g.set("alsoStrokes", std::move(also));
+        }
         if (p.construction) g.set("construction", true);
         geom.push_back(std::move(g));
     }
@@ -246,11 +267,25 @@ Document documentFromJson(const json::Value& root) {
                 }
             } else if (ts == "circle") {
                 p = Primitive::circle(vecFromJson(require(g, "centre"), "centre"), number(require(g, "radius"), "radius"));
+            } else if (ts == "spline") {
+                const json::Value& cv = require(g, "control");
+                if (!cv.isArray()) bad("spline \"control\" is not an array");
+                std::vector<Vec2> ctrl;
+                for (const auto& c : cv.asArray()) ctrl.push_back(vecFromJson(c, "control point"));
+                if (ctrl.size() < 4) bad("a spline needs at least 4 control points");
+                if (const json::Value* d = g.find("degree"); d && (!d->isNumber() || d->asNumber() != kSplineDegree))
+                    bad("only cubic splines (degree 3) are supported");
+                bool closed = false;
+                if (const json::Value* cl = g.find("closed")) closed = cl->isBool() && cl->asBool();
+                p = Primitive::spline(std::move(ctrl), closed);
             } else {
                 bad("unknown geometry type \"" + ts + "\"");
             }
             p.id = idFrom(g, "id");
             p.source = idFrom(g, "stroke");
+            if (const json::Value* av = g.find("alsoStrokes"); av && av->isArray())
+                for (const auto& v : av->asArray())
+                    if (v.isNumber() && v.asNumber() > 0) p.alsoFrom.push_back(static_cast<StrokeId>(v.asNumber()));
             if (const json::Value* cv = g.find("construction")) p.construction = cv->isBool() && cv->asBool();
             if (p.radius < 0) bad("a negative radius");
             geom.push_back(p);

@@ -46,7 +46,9 @@ void InkController::handle(const PenEvent& e) {
     // Palm rejection: fingers never interrupt the pen, and are ignored
     // entirely unless touch drawing is switched on.
     if (e.kind == PointerKind::Touch) {
-        if (!touchDraws || penInRange_) return;
+        const bool editing = (mode_ == Mode::Dragging && activeKind_ == PointerKind::Touch) ||
+                             (mode_ == Mode::Idle && e.action == PenAction::Down && !penInRange_ && handleAt(e.pos));
+        if (!editing && (!touchDraws || penInRange_)) return;
         if (mode_ != Mode::Idle && activeKind_ != PointerKind::Touch) return;
     }
     // A second contact while one is active is ignored (one stroke at a time).
@@ -122,6 +124,14 @@ void InkController::begin(const PenEvent& e) {
         lastErasePos_ = e.pos;
         eraseAlong(e.pos, e.pos);
         changes_ |= kChangeEraser;
+    } else if (tool_ == Tool::Select && handleAt(e.pos)) {
+        const auto h = hitHandle(doc_.geometry(), e.pos, handleRadiusMm, selectedPrimitive_);
+        mode_ = Mode::Dragging;
+        dragBeforeG_ = doc_.geometry();
+        dragBeforeC_ = doc_.constraints();
+        drag_.emplace(doc_.geometry(), doc_.constraints(), *h, e.pos);
+        drag_->setSnap(cont.snapMm, snapDrag && !(e.buttons & kButtonBarrel));
+        changes_ |= kChangeSelection;
     } else if (tool_ == Tool::Select) {
         mode_ = Mode::Lassoing;
         lasso_.assign(1, e.pos);
@@ -152,6 +162,13 @@ void InkController::extend(const PenEvent& e) {
     } else if (mode_ == Mode::Lassoing) {
         if (lasso_.empty() || lasso_.back() != e.pos) lasso_.push_back(e.pos);
         changes_ |= kChangeSelection;
+    } else if (mode_ == Mode::Dragging && drag_) {
+        drag_->setSnap(cont.snapMm, snapDrag && !(e.buttons & kButtonBarrel));  // the barrel button suspends it
+        drag_->moveTo(e.pos);
+        if (drag_->moved()) {
+            doc_.setGeometry(drag_->geometry(), doc_.constraints());
+            changes_ |= kChangeDocument;
+        }
     }
 }
 
@@ -159,9 +176,11 @@ void InkController::eraseAlong(Vec2 a, Vec2 b) {
     std::vector<StrokeId> ids = strokesHitByEraser(doc_, a, b, eraserRadiusMm, curve);
     // Touching fitted geometry erases the stroke it came from.
     for (const auto& p : doc_.geometry())
-        if (eraserHitsPrimitive(p, a, b, eraserRadiusMm) &&
-            std::find(ids.begin(), ids.end(), p.source) == ids.end())
-            ids.push_back(p.source);
+        if (eraserHitsPrimitive(p, a, b, eraserRadiusMm)) {
+            if (std::find(ids.begin(), ids.end(), p.source) == ids.end()) ids.push_back(p.source);
+            for (StrokeId s : p.alsoFrom)
+                if (std::find(ids.begin(), ids.end(), s) == ids.end()) ids.push_back(s);
+        }
     for (StrokeId id : ids) {
         if (auto removed = doc_.remove(id)) {
             erased_.push_back(std::move(*removed));
@@ -180,6 +199,8 @@ void InkController::finish() {
         if (tap && !suggestions_.empty() && toggleSuggestionAt(active_.points.front().pos)) {
             active_.points.clear();  // the tap was for a label, not ink
         }
+        lastJoin_.reset();
+        if (!active_.points.empty() && autoJoin && !tap && autoJoinStroke()) active_.points.clear();
         if (!active_.points.empty()) {
             undo_.execute(std::make_unique<AddStrokeCommand>(std::move(active_)), doc_);
             changes_ |= kChangeDocument;
@@ -193,8 +214,112 @@ void InkController::finish() {
         changes_ |= kChangeEraser;
     } else if (mode_ == Mode::Lassoing) {
         finishLasso();
+    } else if (mode_ == Mode::Dragging && drag_) {
+        const PrimitiveId id = drag_->handle().id;
+        if (drag_->moved()) {
+            drag_->finish();
+            std::vector<Primitive> g = drag_->geometry();
+            std::vector<Constraint> c = doc_.constraints();
+            // Snapped point on point: join it there, in the same undo step.
+            if (auto k = drag_->snapConstraint()) {
+                bool dup = false;
+                for (const auto& x : c) dup = dup || sameConstraint(x, *k);
+                if (!dup) {
+                    k->id = doc_.newConstraintId();
+                    c.push_back(*k);
+                    solveConstraints(g, shapeConstraints(c, id));
+                }
+            }
+            doc_.setGeometry(g, c);
+            undo_.pushApplied(std::make_unique<GeometryCommand>("Move", dragBeforeG_, dragBeforeC_,
+                                                                doc_.geometry(), doc_.constraints()));
+            changes_ |= kChangeDocument;
+        }
+        activeControl_ = drag_->handle().kind == HandleKind::Control ? drag_->handle().index : -1;
+        selectedPrimitive_ = id;  // a drag (or a tap on a handle) selects the piece
+        selection_.clear();
+        drag_.reset();
+        changes_ |= kChangeSelection;
     }
     mode_ = Mode::Idle;
+}
+
+bool InkController::autoJoinStroke() {
+    if (doc_.geometry().empty()) return false;
+    std::vector<Primitive> geom = doc_.geometry();
+    std::vector<Constraint> cons = doc_.constraints();
+    auto c = continueStroke(geom, active_, [this] { return doc_.newPrimitiveId(); }, cont, fit);
+    if (!c) return false;
+    // The stroke first (it gets its id), then the geometry: one undo step.
+    auto add = std::make_unique<AddStrokeCommand>(std::move(active_));
+    add->apply(doc_);
+    const StrokeId id = add->strokeId();
+    for (auto p : c->primitives) {
+        p.source = id;
+        geom.push_back(p);
+    }
+    for (auto k : c->constraints) {
+        k.id = doc_.newConstraintId();
+        cons.push_back(k);
+    }
+    auto g = std::make_unique<GeometryCommand>("Join", doc_.geometry(), doc_.constraints(), geom, cons);
+    g->apply(doc_);
+    std::vector<std::unique_ptr<Command>> parts;
+    parts.push_back(std::move(add));
+    parts.push_back(std::move(g));
+    undo_.pushApplied(std::make_unique<CompositeCommand>("Draw", std::move(parts)));
+    lastJoin_ = std::move(c);
+    changes_ |= kChangeDocument;
+    return true;
+}
+
+std::optional<Snap> InkController::dragSnap() const {
+    if (mode_ != Mode::Dragging || !drag_) return std::nullopt;
+    return drag_->snap();
+}
+
+bool InkController::canDeleteControlPoint() const {
+    const Primitive* p = doc_.findPrimitive(selectedPrimitive_);
+    return p && canRemoveControlPoint(*p, activeControl_);
+}
+
+bool InkController::deleteControlPoint() {
+    cancel();
+    if (!canDeleteControlPoint()) return false;
+    std::vector<Primitive> g = doc_.geometry();
+    std::vector<Constraint> c = doc_.constraints();
+    if (!removeControlPoint(g, selectedPrimitive_, activeControl_)) return false;
+    solveConstraints(g, shapeConstraints(c, selectedPrimitive_));
+    commitGeometry("Delete point", std::move(g), std::move(c));
+    activeControl_ = -1;
+    changes_ |= kChangeSelection;
+    return true;
+}
+
+bool InkController::addControlPoint() {
+    cancel();
+    const Primitive* p = doc_.findPrimitive(selectedPrimitive_);
+    if (!p || p->kind != PrimitiveKind::Spline) return false;
+    std::vector<Primitive> g = doc_.geometry();
+    std::vector<Constraint> c = doc_.constraints();
+    if (!pensketch::addControlPoint(g, selectedPrimitive_)) return false;
+    commitGeometry("Add point", std::move(g), std::move(c));
+    activeControl_ = -1;
+    changes_ |= kChangeSelection;
+    return true;
+}
+
+std::vector<Vec2> InkController::snapTargets() const {
+    std::vector<Vec2> out;
+    if (!autoJoin || tool_ != Tool::Draw || doc_.geometry().empty()) return out;
+    if (mode_ == Mode::Drawing && !active_.points.empty()) {
+        if (auto e = nearestEnd(doc_.geometry(), active_.points.front().pos, cont.snapMm)) out.push_back(e->pos);
+    } else if (mode_ != Mode::Idle || !state_.inRange || state_.eraser) {
+        return out;
+    }
+    if (auto e = nearestEnd(doc_.geometry(), state_.pos, cont.snapMm))
+        if (out.empty() || distance(out.front(), e->pos) > 1e-9) out.push_back(e->pos);
+    return out;
 }
 
 void InkController::finishLasso() {
@@ -202,20 +327,22 @@ void InkController::finishLasso() {
     for (Vec2 v : lasso_) box.add(v);
     const bool tap = box.width() <= tapMaxMm && box.height() <= tapMaxMm;
     if (tap) {
-        const Vec2 p = lasso_.front();
-        if (!(suggestions_.size() && toggleSuggestionAt(p))) {
-            // Tap a stroke to add it to (or remove it from) the selection.
-            const StrokeId id = nearestStroke(doc_, p, labelRadiusMm, curve);
-            if (id) {
-                auto it = std::find(selection_.begin(), selection_.end(), id);
-                if (it == selection_.end()) selection_.push_back(id);
-                else selection_.erase(it);
-            } else {
-                selection_.clear();
-            }
-        }
+        tapAt(lasso_.front());
     } else {
         selection_ = strokesInLasso(doc_, lasso_);
+        selectedPrimitive_ = 0;
+        // Pieces wholly inside the lasso.
+        selectedPieces_.clear();
+        if (lasso_.size() >= 3)
+            for (const auto& p : doc_.geometry()) {
+                bool inside = true;
+                for (int i = 0; i <= 16 && inside; ++i) inside = pointInPolygon(pointAt(p, i / 16.0), lasso_);
+                if (inside) selectedPieces_.push_back(p.id);
+            }
+        if (selectedPieces_.size() == 1) {
+            selectedPrimitive_ = selectedPieces_.front();
+            selectedPieces_.clear();
+        }
     }
     lasso_.clear();
     changes_ |= kChangeSelection;
@@ -234,6 +361,12 @@ void InkController::abort() {
     } else if (mode_ == Mode::Lassoing) {
         lasso_.clear();
         changes_ |= kChangeSelection;
+    } else if (mode_ == Mode::Dragging) {
+        if (drag_ && drag_->moved()) {
+            doc_.setGeometry(dragBeforeG_, dragBeforeC_);
+            changes_ |= kChangeDocument;
+        }
+        drag_.reset();
     }
     mode_ = Mode::Idle;
 }
@@ -241,8 +374,8 @@ void InkController::abort() {
 void InkController::cancel() {
     if (mode_ == Mode::Drawing || mode_ == Mode::Lassoing) {
         abort();
-    } else if (mode_ == Mode::Erasing) {
-        finish();  // keep what was erased, as one undo step
+    } else if (mode_ == Mode::Erasing || mode_ == Mode::Dragging) {
+        finish();  // keep what was erased (or where it was dragged), as one undo step
     }
 }
 
@@ -281,6 +414,10 @@ void InkController::setTool(Tool t) {
     if (t == tool_) return;
     cancel();
     tool_ = t;
+    if (t != Tool::Select) {
+        selectedPrimitive_ = 0;
+        selectedPieces_.clear();
+    }
     changes_ |= kChangeSelection;
 }
 
@@ -289,9 +426,214 @@ bool InkController::isSelected(StrokeId id) const {
 }
 
 void InkController::clearSelection() {
-    if (selection_.empty()) return;
+    if (selection_.empty() && !selectedPrimitive_ && selectedPieces_.empty()) return;
+    selection_.clear();
+    selectedPrimitive_ = 0;
+    selectedPieces_.clear();
+    activeControl_ = -1;
+    changes_ |= kChangeSelection;
+}
+
+void InkController::selectPrimitive(PrimitiveId id) {
+    selectedPrimitive_ = doc_.findPrimitive(id) ? id : 0;
+    if (selectedPrimitive_) selection_.clear();
+    changes_ |= kChangeSelection;
+}
+
+std::vector<Handle> InkController::handles() const {
+    if (tool_ != Tool::Select) return {};
+    return visibleHandles(doc_.geometry(), selectedPrimitive_);
+}
+
+bool InkController::handleAt(Vec2 p) const {
+    return tool_ == Tool::Select && hitHandle(doc_.geometry(), p, handleRadiusMm, selectedPrimitive_).has_value();
+}
+
+bool InkController::tappableAt(Vec2 p) const {
+    if (suggestionAt(p)) return true;
+    if (tool_ != Tool::Select) return false;
+    if (constraintLabelsShown &&
+        hitConstraintLabel(doc_.geometry(), doc_.constraints(), p, constraintLabelOffsetMm, constraintLabelRadiusMm))
+        return true;
+    return hitPrimitive(doc_.geometry(), p, handleRadiusMm).has_value();
+}
+
+bool InkController::tapAt(Vec2 p) {
+    if (!suggestions_.empty() && toggleSuggestionAt(p)) return true;
+    if (tool_ != Tool::Select) return false;
+    if (constraintLabelsShown) {
+        if (auto cid = hitConstraintLabel(doc_.geometry(), doc_.constraints(), p, constraintLabelOffsetMm,
+                                          constraintLabelRadiusMm))
+            return deleteConstraint(*cid);
+    }
+    changes_ |= kChangeSelection;
+    selectedPieces_.clear();
+    activeControl_ = -1;
+    if (auto pid = hitPrimitive(doc_.geometry(), p, handleRadiusMm)) {
+        if (*pid == selectedPrimitive_) return cycleSelectedShape();  // a second tap steps its shape on
+        selectedPrimitive_ = *pid;
+        selection_.clear();
+        return true;
+    }
+    selectedPrimitive_ = 0;
+    // Tap a stroke to add it to (or remove it from) the selection.
+    const StrokeId id = nearestStroke(doc_, p, labelRadiusMm, curve);
+    if (id) {
+        auto it = std::find(selection_.begin(), selection_.end(), id);
+        if (it == selection_.end()) selection_.push_back(id);
+        else selection_.erase(it);
+    } else {
+        selection_.clear();
+    }
+    return id != 0;
+}
+
+void InkController::commitGeometry(const char* name, std::vector<Primitive> g, std::vector<Constraint> c) {
+    undo_.execute(std::make_unique<GeometryCommand>(name, doc_.geometry(), doc_.constraints(), std::move(g),
+                                                    std::move(c)),
+                  doc_);
+    changes_ |= kChangeDocument;
+    dropStaleState();
+}
+
+std::vector<Vec2> InkController::inkOf(const Primitive& p) const {
+    std::vector<Vec2> pts;
+    for (const auto& s : doc_.strokes())
+        if (p.from(s.id))
+            for (const auto& q : s.points) pts.push_back(q.pos);
+    return pts;
+}
+
+bool InkController::deleteSelectedPrimitive() {
+    cancel();
+    const Primitive* p = doc_.findPrimitive(selectedPrimitive_);
+    if (!p) return false;
+    std::vector<StrokeId> strokes{p->source};
+    strokes.insert(strokes.end(), p->alsoFrom.begin(), p->alsoFrom.end());
+    std::vector<Primitive> g = doc_.geometry();
+    std::vector<Constraint> c = doc_.constraints();
+    removePrimitive(g, c, selectedPrimitive_);
+    auto geom = std::make_unique<GeometryCommand>("Delete", doc_.geometry(), doc_.constraints(), g, c);
+    geom->apply(doc_);
+    // A stroke with nothing fitted from it any more goes too, or Clean up
+    // would bring the piece back.
+    std::vector<Document::Removed> removed;
+    for (StrokeId s : strokes) {
+        bool used = false;
+        for (const auto& q : doc_.geometry()) used = used || q.from(s);
+        if (!used && s)
+            if (auto r = doc_.remove(s)) removed.push_back(std::move(*r));
+    }
+    std::vector<std::unique_ptr<Command>> parts;
+    parts.push_back(std::move(geom));
+    if (!removed.empty()) parts.push_back(std::make_unique<EraseStrokesCommand>(std::move(removed)));
+    undo_.pushApplied(std::make_unique<CompositeCommand>("Delete", std::move(parts)));
+    selectedPrimitive_ = 0;
+    changes_ |= kChangeDocument | kChangeSelection;
+    dropStaleState();
+    return true;
+}
+
+bool InkController::canMergeSelected() const {
+    return selectedPrimitive_ && mergeCandidate(doc_.geometry(), doc_.constraints(), selectedPrimitive_).has_value();
+}
+
+bool InkController::mergeSelected() {
+    cancel();
+    std::vector<Primitive> g = doc_.geometry();
+    std::vector<Constraint> c = doc_.constraints();
+    if (!selectedPrimitive_ || !mergeWithNeighbour(g, c, selectedPrimitive_)) return false;
+    solveConstraints(g, shapeConstraints(c, selectedPrimitive_));
+    commitGeometry("Merge", std::move(g), std::move(c));
+    return true;
+}
+
+bool InkController::toggleSelectedLineArc() {
+    cancel();
+    const Primitive* p = doc_.findPrimitive(selectedPrimitive_);
+    if (!p) return false;
+    std::vector<Primitive> g = doc_.geometry();
+    std::vector<Constraint> c = doc_.constraints();
+    if (!toggleLineArc(g, c, selectedPrimitive_, inkOf(*p))) return false;
+    solveConstraints(g, shapeConstraints(c, selectedPrimitive_));
+    commitGeometry("Line/arc", std::move(g), std::move(c));
+    return true;
+}
+
+ShapeKind InkController::nextShapeOfSelected() const {
+    const Primitive* p = doc_.findPrimitive(selectedPrimitive_);
+    return p ? nextShape(*p) : ShapeKind::None;
+}
+
+bool InkController::cycleSelectedShape() {
+    const Primitive* p = doc_.findPrimitive(selectedPrimitive_);
+    return p && setSelectedShape(nextShape(*p));
+}
+
+bool InkController::setSelectedShape(ShapeKind k) {
+    cancel();
+    const Primitive* p = doc_.findPrimitive(selectedPrimitive_);
+    if (!p) return false;
+    const PrimitiveId id = selectedPrimitive_;
+    std::vector<Primitive> g = doc_.geometry();
+    std::vector<Constraint> c = doc_.constraints();
+    if (!setShape(g, c, id, k, inkOf(*p), std::max(fit.jitterMm, 0.05))) return false;
+    if (k != ShapeKind::None) solveConstraints(g, shapeConstraints(c, id));
+    commitGeometry(k == ShapeKind::None ? "Back to ink" : "Change shape", std::move(g), std::move(c));
+    if (k == ShapeKind::None) selectedPrimitive_ = 0;
+    changes_ |= kChangeSelection;
+    return true;
+}
+
+std::vector<Vec2> InkController::inkOfAll(const std::vector<PrimitiveId>& ids) const {
+    std::vector<StrokeId> strokes;
+    for (PrimitiveId id : ids)
+        if (const Primitive* p = doc_.findPrimitive(id)) {
+            strokes.push_back(p->source);
+            strokes.insert(strokes.end(), p->alsoFrom.begin(), p->alsoFrom.end());
+        }
+    std::vector<Vec2> pts;
+    for (const auto& s : doc_.strokes())
+        if (std::find(strokes.begin(), strokes.end(), s.id) != strokes.end())
+            for (const auto& q : s.points) pts.push_back(q.pos);
+    return pts;
+}
+
+bool InkController::canConvertToSpline() const {
+    return selectedPieces_.size() >= 2 && isChain(doc_.geometry(), doc_.constraints(), selectedPieces_);
+}
+
+bool InkController::convertSelectedToSpline() {
+    cancel();
+    if (!canConvertToSpline()) return false;
+    std::vector<Primitive> g = doc_.geometry();
+    std::vector<Constraint> c = doc_.constraints();
+    const auto id = chainToSpline(g, c, selectedPieces_, inkOfAll(selectedPieces_), std::max(fit.jitterMm, 0.05));
+    if (!id) return false;
+    solveConstraints(g, shapeConstraints(c, *id));
+    commitGeometry("Make spline", std::move(g), std::move(c));
+    selectedPieces_.clear();
+    selectedPrimitive_ = *id;
     selection_.clear();
     changes_ |= kChangeSelection;
+    return true;
+}
+
+int InkController::removeSelectedConstraints() {
+    cancel();
+    if (!selectedPrimitive_) return 0;
+    std::vector<Constraint> c = doc_.constraints();
+    const int n = removeConstraintsOn(c, selectedPrimitive_);
+    if (n > 0) commitGeometry("Remove constraints", doc_.geometry(), std::move(c));
+    return n;
+}
+
+bool InkController::deleteConstraint(ConstraintId id) {
+    cancel();
+    std::vector<Constraint> c = doc_.constraints();
+    if (!removeConstraint(c, id)) return false;
+    commitGeometry("Delete constraint", doc_.geometry(), std::move(c));
+    return true;
 }
 
 void InkController::selectAll() {
@@ -306,6 +648,18 @@ void InkController::dropStaleState() {
                                     [&](StrokeId id) { return doc_.find(id) == nullptr; }),
                      selection_.end());
     if (selection_.size() != before) changes_ |= kChangeSelection;
+    if (selectedPrimitive_ && !doc_.findPrimitive(selectedPrimitive_)) {
+        selectedPrimitive_ = 0;
+        changes_ |= kChangeSelection;
+    }
+    if (const Primitive* sp = doc_.findPrimitive(selectedPrimitive_);
+        !sp || sp->kind != PrimitiveKind::Spline || activeControl_ >= static_cast<int>(sp->ctrl.size()))
+        activeControl_ = -1;
+    const std::size_t pBefore = selectedPieces_.size();
+    selectedPieces_.erase(std::remove_if(selectedPieces_.begin(), selectedPieces_.end(),
+                                         [&](PrimitiveId id) { return !doc_.findPrimitive(id); }),
+                          selectedPieces_.end());
+    if (selectedPieces_.size() != pBefore) changes_ |= kChangeSelection;
     const std::size_t sBefore = suggestions_.size();
     suggestions_.erase(std::remove_if(suggestions_.begin(), suggestions_.end(),
                                       [&](const Suggestion& s) {
@@ -334,7 +688,9 @@ int InkController::cleanUp() {
     std::vector<Primitive> geom;
     std::set<PrimitiveId> dropped;
     for (const auto& p : beforeG) {
-        if (targets.count(p.source)) dropped.insert(p.id);
+        bool target = targets.count(p.source) != 0;
+        for (StrokeId s : p.alsoFrom) target = target || targets.count(s) != 0;
+        if (target) dropped.insert(p.id);
         else geom.push_back(p);
     }
     std::vector<Constraint> cons;
@@ -421,7 +777,8 @@ std::vector<Vec2> InkController::suggestionLabels() const {
     return out;
 }
 
-bool InkController::toggleSuggestionAt(Vec2 p) {
+std::optional<std::size_t> InkController::suggestionAt(Vec2 p) const {
+    if (suggestions_.empty()) return std::nullopt;
     const auto labels = suggestionLabels();
     std::size_t best = labels.size();
     double bestD = tapRadiusMm > 0 ? tapRadiusMm : labelRadiusMm * 1.3;
@@ -429,7 +786,14 @@ bool InkController::toggleSuggestionAt(Vec2 p) {
         const double d = distance(p, labels[i]);
         if (d <= bestD) { bestD = d; best = i; }
     }
-    if (best == labels.size()) return false;
+    if (best == labels.size()) return std::nullopt;
+    return best;
+}
+
+bool InkController::toggleSuggestionAt(Vec2 p) {
+    const auto hit = suggestionAt(p);
+    if (!hit) return false;
+    const std::size_t best = *hit;
     suggestions_[best].accepted = !suggestions_[best].accepted;
     changes_ |= kChangeSuggestions;
     return true;

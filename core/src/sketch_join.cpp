@@ -21,18 +21,12 @@ bool held(const std::vector<Constraint>& cons, PrimitiveId id, PointRef r) {
 void reshape(Primitive& p, Primitive shape) {
     shape.id = p.id;
     shape.source = p.source;
+    shape.alsoFrom = p.alsoFrom;
     shape.construction = p.construction;
     p = shape;
 }
 
-void setEnd(Primitive& p, PointRef r, Vec2 v) {
-    if (p.kind == PrimitiveKind::Line) {
-        (r == PointRef::Start ? p.a : p.b) = v;
-    } else if (p.kind == PrimitiveKind::Arc) {
-        const Vec2 mid = pointAt(p, 0.5);
-        reshape(p, r == PointRef::Start ? Primitive::arcThrough(v, mid, p.b) : Primitive::arcThrough(p.a, mid, v));
-    }
-}
+void setEnd(Primitive& p, PointRef r, Vec2 v) { p = withEndAt(p, r, v); }
 
 PointRef other(PointRef r) { return r == PointRef::Start ? PointRef::End : PointRef::Start; }
 

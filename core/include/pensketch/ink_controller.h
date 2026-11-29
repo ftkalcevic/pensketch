@@ -8,7 +8,9 @@
 #include <vector>
 
 #include "pensketch/constraints.h"
+#include "pensketch/continuation.h"
 #include "pensketch/document.h"
+#include "pensketch/edit.h"
 #include "pensketch/fitting.h"
 #include "pensketch/pen_event.h"
 #include "pensketch/pressure.h"
@@ -70,6 +72,11 @@ public:
     double tapMaxMm = 1.0;      // a stroke shorter than this is a tap
     double labelRadiusMm = 2.5; // size of suggestion labels (document mm), for placing them apart
     double tapRadiusMm = 0.0;   // how near a tap must be to a label; 0 means 1.3 x labelRadiusMm
+    // Auto join: a stroke started or ended on a line or arc end is fitted when
+    // the pen lifts and joined there (straight on, tangent or corner). The app
+    // sets join snapping (cont.snapMm) from millimetres on the glass.
+    bool autoJoin = true;
+    ContinueOptions cont;
 
     Tool tool() const { return tool_; }
     void setTool(Tool t);
@@ -95,6 +102,57 @@ public:
     // The lasso being drawn (document mm), empty when none.
     const std::vector<Vec2>& lasso() const { return lasso_; }
 
+    // ---- Editing geometry (Select tool) ----
+    // In the Select tool, line and arc ends (and the selected piece's middle,
+    // centre and rim) are handles: drag one and the shape follows, its
+    // constraints re-solved as you go; one undo step per drag. A tap selects
+    // a piece (or a stroke, as before); a tap on an accepted constraint's
+    // label deletes that constraint.
+    double handleRadiusMm = 2.0;           // how near a handle must be (the app sets ~3.5 mm on the glass)
+    bool constraintLabelsShown = false;    // the app says when accepted-constraint labels are drawn
+    double constraintLabelOffsetMm = 2.0;  // where they are drawn, beside their anchor
+    double constraintLabelRadiusMm = 2.0;  // how near a tap must be
+    PrimitiveId selectedPrimitive() const { return selectedPrimitive_; }
+    // Snapping while dragging handles (to ends, centres, middles, lining up,
+    // and onto curves); within cont.snapMm. Holding the pen's barrel button
+    // suspends it for that drag. A point snapped onto a point is joined there
+    // when the drag ends (a centre onto a centre is made concentric).
+    bool snapDrag = true;
+    std::optional<Snap> dragSnap() const;
+    // A spline's control point picked by tapping (or dragging) it, or -1.
+    int activeControl() const { return activeControl_; }
+    bool canDeleteControlPoint() const;
+    bool deleteControlPoint();       // the active one; one undo step
+    bool addControlPoint();          // to the selected spline, keeping its shape
+    void selectPrimitive(PrimitiveId id);
+    std::vector<Handle> handles() const;   // to draw; empty outside the Select tool
+    bool dragging() const { return mode_ == Mode::Dragging; }
+    bool handleAt(Vec2 p) const;           // a drag would start here
+    bool tappableAt(Vec2 p) const;         // a tap would do something here
+    // What a tap at p does: switches a suggestion label; in the Select tool,
+    // deletes an accepted constraint's label, selects a piece, or (as before)
+    // selects a stroke. Returns true if it did something.
+    bool tapAt(Vec2 p);
+    // Edits on the selected piece; each is one undo step.
+    bool deleteSelectedPrimitive();  // a stroke left with no geometry goes too
+    bool mergeSelected();            // with the collinear line / co-circular arc it meets
+    bool canMergeSelected() const;
+    bool toggleSelectedLineArc();    // follows the stroke's ink when turning a line into an arc
+    // What the selected piece is, and what it would become next: open pieces
+    // go Line -> Arc -> Spline -> None, closed ones Circle -> Spline -> None
+    // (None takes the fit away and leaves the ink). A tap on the selected
+    // piece steps it on; the bar and the menu do too.
+    ShapeKind nextShapeOfSelected() const;
+    bool cycleSelectedShape();
+    bool setSelectedShape(ShapeKind k);
+    // Several pieces lassoed together (two or more), e.g. a freeform curve
+    // Clean up split into arcs and lines: turn them into one spline.
+    const std::vector<PrimitiveId>& selectedPieces() const { return selectedPieces_; }
+    bool canConvertToSpline() const;
+    bool convertSelectedToSpline();
+    int removeSelectedConstraints(); // all but its joins
+    bool deleteConstraint(ConstraintId id);
+
     // ---- Ink to geometry ----
     // Fits the selected strokes (or, with nothing selected, every stroke not
     // yet fitted) to lines, arcs and circles, replacing any geometry they had.
@@ -105,6 +163,8 @@ public:
     const std::vector<Suggestion>& suggestions() const { return suggestions_; }
     // Where each suggestion's label goes (document mm), spread so they don't overlap.
     std::vector<Vec2> suggestionLabels() const;
+    // The suggestion whose label (or its touch target) is under p, if any.
+    std::optional<std::size_t> suggestionAt(Vec2 p) const;
     // Flips the suggestion whose label is under p. Returns true if one was hit.
     bool toggleSuggestionAt(Vec2 p);
     void setAllSuggestions(bool accepted);
@@ -126,6 +186,12 @@ public:
     };
     const Preview& preview() const;
 
+    // Ends of lines and arcs the pen would join (for a ring on screen): the
+    // one the stroke being drawn started on, and the one under the pen tip.
+    std::vector<Vec2> snapTargets() const;
+    // How the last stroke joined, if it was auto-joined (for the readout).
+    const std::optional<Continuation>& lastJoin() const { return lastJoin_; }
+
     // The stroke being drawn, or null.
     const Stroke* activeStroke() const { return mode_ == Mode::Drawing ? &active_ : nullptr; }
     bool erasing() const { return mode_ == Mode::Erasing; }
@@ -143,7 +209,7 @@ public:
     }
 
 private:
-    enum class Mode { Idle, Drawing, Erasing, Lassoing };
+    enum class Mode { Idle, Drawing, Erasing, Lassoing, Dragging };
 
     void updateState(const PenEvent& e, bool contact);
     void begin(const PenEvent& e);
@@ -153,6 +219,9 @@ private:
     void eraseAlong(Vec2 a, Vec2 b);
     StrokePoint toPoint(const PenEvent& e) const;
     void finishLasso();
+    bool autoJoinStroke();  // fits and joins active_; true if it did (one undo step)
+    void commitGeometry(const char* name, std::vector<Primitive> g, std::vector<Constraint> c);
+    std::vector<Vec2> inkOf(const Primitive& p) const;
     void dropStaleState();  // after edits: forget selection/suggestions that no longer exist
 
     Document& doc_;
@@ -171,6 +240,14 @@ private:
     std::vector<Vec2> lasso_;
     std::vector<Suggestion> suggestions_;
     SolveResult lastSolve_;
+    std::optional<Continuation> lastJoin_;
+    PrimitiveId selectedPrimitive_ = 0;
+    int activeControl_ = -1;
+    std::vector<PrimitiveId> selectedPieces_;  // a lassoed group (two or more)
+    std::vector<Vec2> inkOfAll(const std::vector<PrimitiveId>& ids) const;
+    std::optional<DragSession> drag_;
+    std::vector<Primitive> dragBeforeG_;
+    std::vector<Constraint> dragBeforeC_;
     // The preview and what it was worked out for.
     mutable Preview preview_;
     mutable std::uint64_t previewRevision_ = ~0ull;

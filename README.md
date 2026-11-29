@@ -1,7 +1,11 @@
 # PenSketch
 
+![Made by AI](docs/made-by-ai.png)
+
 A proof of concept for sketching mechanical designs with a pen on Windows 11
-and carrying the sketch into Alibre Design.
+and carrying the sketch into Alibre Design. 
+
+Starting with a 2d sketch program, hopefully we'll move into the '3rd Dimension" in the future.
 
 - **Core** (`core/`): portable C++17, no Windows code. Strokes, pen input
   handling, undo, eraser, smoothing, fitting ink to lines, arcs and circles,

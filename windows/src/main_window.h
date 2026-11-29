@@ -13,17 +13,22 @@
 
 #include "d2d_canvas.h"
 #include "display_metrics.h"
+#include "pensketch/action_bar.h"
 #include "pensketch/document.h"
 #include "pensketch/ink_controller.h"
 #include "pensketch/pen_stats.h"
 #include "pensketch/ribbon.h"
 #include "pensketch/scene_renderer.h"
+#include "pensketch/touch_gesture.h"
 #include "pensketch/touch_sizes.h"
 #include "pensketch/undo.h"
 #include "pensketch/view_transform.h"
 #include "pointer_input.h"
 
 namespace pensketch::win {
+
+// "No pointer pressed": pointer ids can be 0, so 0 cannot mean none.
+constexpr UINT32 kNoPointer = 0xFFFFFFFFu;
 
 class MainWindow {
 public:
@@ -60,7 +65,12 @@ private:
     Vec2 clientPoint(LPARAM screenLp) const;
     bool ribbonPointer(UINT msg, WPARAM wp, LPARAM lp);  // true = the ribbon took the message
     bool ribbonMouse(UINT msg, WPARAM wp, LPARAM lp);
-    // Fingers pan (one) and zoom (two) when they don't draw.
+    // The floating bar beside a selected piece (Line/Arc, Merge, ...).
+    void layoutActionBar();
+    bool barPointer(UINT msg, WPARAM wp, LPARAM lp);
+    bool barMouse(UINT msg, LPARAM lp);
+    // Fingers pan (one) and zoom (two) when they don't draw, and tap
+    // suggestion labels whether or not they draw.
     bool touchGesture(UINT msg, WPARAM wp, LPARAM lp);
     void zoomBy(double factor);
 
@@ -95,13 +105,16 @@ private:
     POINT panLast_{};
 
     Ribbon ribbon_;
+    ActionBar bar_;
+    UINT32 barPointerId_ = kNoPointer;
+    bool barMouseDown_ = false;
     AppSettings settings_;        // %APPDATA%\pensketch\settings.json
     DisplayMetrics display_;      // pixels per mm on the glass, for touch sizes
     HMONITOR monitor_ = nullptr;
-    UINT32 ribbonPointerId_ = 0;   // pen or finger pressed on the ribbon
+    UINT32 ribbonPointerId_ = kNoPointer;   // pen or finger pressed on the ribbon
     bool ribbonMouseDown_ = false;
     bool trackingMouseLeave_ = false;
-    std::map<UINT32, Vec2> touches_;  // fingers panning/zooming, client pixels
+    TouchGesture gesture_;  // fingers panning/zooming, or tapping a label
 };
 
 }  // namespace pensketch::win

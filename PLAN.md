@@ -55,12 +55,28 @@ parallel, tangent, concentric, equal length), which can be accepted or
 ignored. The raw ink stays underneath, so you can switch back. Details are
 in "Step 2 as built" below.
 
+### 2a. Drawing on from geometry, and editing - in progress
+
+Frank's list after using step 2: automatic line continuation and joining;
+tangents when a line is extended with a curve, or a curve with another
+curve; editing converted shapes. Fixed first: tapping a suggestion label
+with a finger panned instead of switching it. Details are in "Step 2a as
+built" below.
+
+### 2b. Text - planned
+
+Text for labelling things on the sketch now, and for dimensions later.
+Three ways in: write it with the pen, type it, or use the on-screen keyboard.
+Details are in "Step 2b plan: text" below.
+
 ### 3. Into Alibre through the API
 
 On the desktop, read the saved sketch JSON and build it in Alibre as real
 sketches, the same Alibre API approach used in earlier projects. Build it up
 in stages: geometry first, then constraints, then dimensions. Record in
-`docs/` what maps cleanly and what doesn't.
+`docs/` what maps cleanly and what doesn't. Splines (added in 2a) go across as
+B-splines: Alibre's sketch API has B-spline figures (control points, knots
+and degree), which is why the file stores them that way.
 
 ### 4. A light layer for intent
 
@@ -386,6 +402,274 @@ icon font (Segoe Fluent Icons, or Segoe MDL2 Assets on Windows 10).
   line. A tap to switch a piece between line and arc (a step 4 idea) would
   cover these.
 - Still to do: more pen testing, especially slots, rounded corners and arcs.
+
+## Step 2a as built
+
+### Finger taps on labels
+
+With fingers panning (Fingers draw off), every finger went straight to
+panning, so a tap on a suggestion label never reached the label. Now a
+finger that lands on a label waits: lifted within 3 mm (on the glass) and
+0.8 s it switches the label; moved further it pans; a second finger makes it
+a pinch. Off a label it pans at once as before. With Fingers draw on, a tap
+on a label switches it instead of leaving a dot of ink. Windows' own
+press-and-hold rings and tap ripples are turned off for the window. The
+tap-or-pan decision is core (`touch_gesture`), tested.
+
+### Auto join: drawing on from line and arc ends
+
+On by default; Options > Auto join (ribbon and menu) turns it off. When a
+stroke starts or ends within 3.5 mm (on the glass, so it follows the zoom) of
+the end of a line or arc, it is fitted the moment the pen lifts and joined
+there, instead of waiting for Clean up:
+
+- **Straight on**: a line leaving a line's end within 10 degrees of its
+  direction is put exactly in line (coincident + parallel). It stays a
+  second, collinear line rather than lengthening the first: each primitive
+  belongs to one stroke, so erasing or undoing the new stroke takes away
+  exactly what it added. Merging the pair into one line can come with
+  editing.
+- **Tangent**: a curve leaving a line or arc end within 20 degrees of its
+  direction becomes an arc exactly tangent there (a least-squares arc with
+  its centre held on the normal at the join), with coincident + tangent
+  constraints. A straight line leaving an arc's end that way is tangent too.
+  Arc on from arc (an S bend or a tighter turn) works the same way.
+- **Corner**: anything leaving at a clearer angle is pinned to the end
+  (coincident only).
+- **End**: a stroke that finishes on another free end is pinned there too
+  (coincident), so a gap can be bridged in one stroke. If the stroke is a
+  single curve that leaves tangentially and ends on an end, the arc goes
+  exactly through both.
+
+A ring shows at the end the pen is over (hovering or drawing), and at the
+end the stroke started on, so you can see it will join. The stroke and its
+join are one undo step. A stroke that starts and ends away from geometry
+stays ink until Clean up, as before. Logic is in core (`continuation`,
+`InkController::autoJoinStroke`), with tests for snapping, straight on,
+corner versus extension, tangent arcs off lines and arcs, ends, undo, the
+switch, the ring, and a hand-wobbled line-then-rounded-corner stroke.
+
+A stroke that *arrives* at a line or arc end along its direction is made
+tangent there too (the arc that leaves the end backwards and reaches the
+stroke's start, or a line swung into the arc's direction), so a fillet can
+be drawn from either end. A single arc can't be tangent at both ends, so
+when it already left tangentially its far end is a corner.
+
+Fixed along the way: the first version gave a collinear or tangent-arriving
+piece's constraints the wrong primitive id (0), so those joins did nothing.
+Tests now check every constraint names real primitives.
+
+### Editing converted shapes (Select tool)
+
+- **Handles**: in the Select tool every line and arc end shows a dot; the
+  selected piece also shows its middle (lines and arcs) or centre and rim
+  (circles). They are ~2 mm dots with a ~3.5 mm reach on the glass.
+- **Drag** a handle with the pen, the mouse or a finger (a finger on a
+  handle drags it instead of panning). The handle is pinned where the
+  pointer is and the constraint solver re-solves only that shape (its
+  connected constraints) on every move, so joined pieces follow and
+  horizontal, vertical, tangent and the rest keep holding: dragging a
+  corner of a constrained rectangle keeps it a rectangle. One undo step per
+  drag. An end moves that end; a line's middle moves the line; an arc's
+  middle changes its radius keeping its ends; a circle's centre moves it
+  and its rim sets the radius. The solver gained "pins" for this
+  (`SolvePin`: a point or radius held like a constraint).
+- **Tap** a piece to select it (orange). A floating bar of finger-sized
+  buttons (11 mm) appears beside it: **Line/Arc** (a line becomes an arc
+  between the same ends, bowed to follow the stroke's ink, or a gentle bow
+  if the ink was straight; an arc becomes a line; joins are kept, other
+  constraints on it dropped), **Merge** (with the neighbour it meets end to
+  end when they are one line, or arcs of one circle: this also undoes the
+  collinear pair auto join makes; constraints on the outer ends and on the
+  whole pieces carry over), **Free** (removes its constraints, keeps its
+  joins) and **Delete** (a stroke left with no geometry goes too, or Clean
+  up would bring the piece back). Also in the Sketch menu, with L, M and
+  Del keys. Esc deselects.
+- **Tap an accepted constraint's label** (K on) to delete that constraint.
+- A merged piece stands for both strokes (`alsoStrokes` in the file):
+  erasing either stroke erases it. Erasing is otherwise unchanged.
+- Core: `edit` (handles, hit testing, `DragSession`, merge, toggle,
+  constraint removal) and `action_bar`; the ink controller routes Select-tool
+  input to them and makes each edit one undo step. Tests cover the drag of a
+  rectangle corner, a line moved with its neighbours following, arc radius,
+  circle rim and centre, merging lines (constraints carried over) and arcs,
+  merges refused at corners, folds and tees, line to arc following ink and
+  back, constraint removal and label hits, a pen drag as one undo step, a
+  finger drag, tap-select with merge / toggle / delete and undo, deleting a
+  constraint by its label, and the bar (placement, press/release across a
+  re-layout).
+
+Also fixed: a press on the ribbon or the bar was lost if Windows gave the
+pointer id 0 (0 was used to mean "none").
+
+### Splines (added at Frank's request)
+
+Clean up still makes only lines, arcs and circles. A spline (a cubic
+B-spline, open or closed) is made on request:
+
+- **Shape cycle**: tap a selected piece again (or the first button on its
+  bar, which says what it will become, or L, or Sketch > Selected piece >
+  make it) to step it on: an open piece goes Line -> Arc -> Spline -> None,
+  a closed one Circle -> Spline -> None. None takes the fit away and leaves
+  the ink (Clean up of that stroke fits it again). The ends stay where they
+  are, so joins hold; a tangent join stays (the spline is held tangent there).
+- **One spline from several pieces**: lasso pieces joined end to end (say a
+  freeform curve Clean up split into arcs and lines) and press "One spline"
+  on the bar (or P). The chain becomes one spline, closed if the chain was,
+  still joined (and tangent, where it was) to the rest at its two ends. Two
+  splines that run into each other can also be merged.
+- **Fit**: least squares to the stroke's ink beside the piece (its own shape
+  if the ink is thin), with the ends pinned and, where joined smoothly, the
+  end directions held. It uses the fewest control points (4 to 12) that are
+  within tolerance and that one more would not noticeably improve, so a
+  shaky line is smoothed rather than followed; a very light bending penalty
+  on the control polygon keeps sparse spans calm.
+- **Editing**: a selected spline shows its control polygon (dashed) and its
+  control points as handles; drag one and the curve follows (one undo step).
+  Its ends drag like other ends. In the solver its control points are
+  variables; coincident and tangent constraints work at its ends; the other
+  constraint types don't apply to splines.
+- **File**: format version 3 adds `spline` (degree, closed, control points,
+  knots); 1 and 2 still load (`docs/sketch-format.md`).
+- Core: `spline` (knots, basis, evaluation, fit), the Spline primitive kind,
+  `edit` (`shapeOptions`, `nextShape`, `setShape`, `chainToSpline`). Tests:
+  knots and basis, a smooth S curve, a wobbly one smoothed, a closed spline
+  round an ellipse, coincident + tangent ends solved, the shape cycle and
+  back, a chain of arcs into one spline (joins and tangent kept), save/load
+  as version 3, hit testing and handles, a control point drag with undo,
+  tap-to-cycle and lasso-to-spline through the ink controller.
+
+### Snapping while dragging (added at Frank's request)
+
+Dragging a handle in the Select tool snaps within the same 3.5 mm (on the
+glass) as auto join. Best first:
+
+1. **Key points**: line, arc and spline ends, arc and circle centres, line
+   middles (ends and centres win when about as near).
+2. **Lining up** horizontally or vertically with a key point, shown with a
+   dashed guide line.
+3. **On a line or curve** (the nearest point on it).
+
+Ends, circle and arc centres and spline control points snap themselves; a
+line moved by its middle snaps whichever end lands nearer a target. A circle's
+centre snaps to other centres, ends, middles and alignments. The marker says
+what it found: a ring on an end, a ring with a dot on a centre, a triangle on
+a middle, guides when lining up, a cross on a curve.
+
+When the drag ends on a point, the join is added in the same undo step: point
+on point is coincident (a centre on a line end is joined there), a centre on a
+centre is concentric. Lining up and landing on a curve only position the
+point (there is no point-on-curve constraint yet). A piece never snaps to
+itself or to the pieces joined to it. Options > Snap (ribbon and menu, on by
+default) turns it off; holding the pen's barrel button suspends it for one
+drag. Core: `findSnap` and `DragSession::setSnap` / `snapConstraint`.
+
+### Spline control points
+
+Tap one of a selected spline's control points to pick it (it turns orange);
+"Del point" on the bar (or Del) removes it and smooths the curve with one
+fewer point, keeping the ends and their directions, so joins and tangents
+hold. An open spline's end points are its joins and can't be removed, and a
+spline keeps at least 4. "Add point" re-fits with one more control point and
+keeps the shape (to a few hundredths of a millimetre; exactly when going from
+4 to 5). Adding works from the bar rather than by tapping the curve, because
+a tap on the selected curve already steps its shape on. Each is one undo step.
+
+### Not yet
+
+Dragging several pieces at once, typed dimensions, merging more than two
+lines or arcs in one go, a point-on-curve constraint, and snapping to
+intersections.
+
+## Step 2b plan: text
+
+### Built-in libraries: yes, no third-party code needed
+
+Windows has handwriting recognition built in, and all three of these work
+from a desktop (Win32) program. Checked on the desktop on 29/11/2026 from an
+ordinary desktop process: the English (US, UK, Australia, Canada, India)
+recognizers are installed, and each API below loaded and listed them.
+
+| API | What it gives | Use it for |
+|---|---|---|
+| `Windows.UI.Input.Inking.InkRecognizerContainer` (WinRT, via C++/WinRT) | Ink strokes in, text out, with a ranked list of alternatives and the strokes each word came from | Turning written text into text (the main path) |
+| `Windows.UI.Input.Inking.Analysis.InkAnalyzer` (WinRT, Windows 10 1803+) | Sorts ink into writing and drawing, splits writing into lines and words with their bounding boxes and recognized text; also recognizes simple shapes | Later: picking out the writing in a mixed sketch automatically |
+| Tablet PC `InkRecognizerContext` (COM, msinkaut) | Older, still shipped. Can be told to expect a number, digits or a word list ("factoids"), which makes short numbers much more reliable | Dimensions: "12.5", "R6", "Ø10", "M6x1" |
+
+Recognition needs that language's handwriting feature installed (Settings >
+Time & language > Language > options > Handwriting); English is there on
+both machines that matter. The Lenovo should be checked the same way.
+
+For typing, Windows does the work if we use a real text box (a Win32 EDIT
+control): keyboard, IME, Windows 11's "write in text boxes with your pen",
+and the touch keyboard (which also has a handwriting panel). The touch
+keyboard can be brought up on demand with `InputPane::TryShow` through
+`IInputPaneInterop::GetForWindow` (documented, Windows 10+).
+
+### What a text item is (core, platform-free)
+
+A new document item, kept beside the geometry:
+
+- `TextItem { id, text, anchor (mm), heightMm, angleDeg, attachedTo
+  (optional: primitive id and point), source strokes (optional) }`.
+- Attached text is a label: it keeps its offset from the point it's
+  attached to and moves when that piece moves, with a thin leader line
+  when it is far from it.
+- Saved as a `texts` array in a new file format version (4); older files
+  still load.
+- Drawn with DirectWrite at its height in mm (so it zooms with the sketch),
+  hit tested by its box, dragged and deleted like other pieces, one undo
+  step per change.
+- Later, a dimension is a value plus the pieces it measures; its number is
+  a text item with a "number" hint, and accepting it drives the geometry
+  through the constraint solver.
+
+### Three ways to enter text
+
+1. **Write it** (Text tool, T, ribbon "Text"): what the pen writes in this
+   tool is text, not sketch ink. A pause (about 1 s) or a tap on "Done"
+   ends the word. The strokes go to the recognizer; the best guess is placed
+   where the writing was, at the height of the writing, and up to five
+   alternatives appear as finger-sized buttons under it (tap one to swap).
+   The ink is kept hidden behind the text, as geometry keeps its ink, so
+   "back to ink" can undo the recognition. Already-written strokes can also
+   be lassoed and turned into text ("To text" on the bar).
+2. **Type it**: in the Text tool, a tap where there is no ink (or "Edit" on
+   a selected text) opens a small text box there; Enter or a tap elsewhere
+   accepts, Esc cancels.
+3. **On-screen keyboard**: the same text box. Windows 11 brings up the
+   touch keyboard by itself when the box gets focus from a finger or pen; a
+   "Keyboard" button on the bar brings it up explicitly. The touch
+   keyboard's handwriting panel is a fourth way in for free.
+
+### Platform split
+
+- Core: `TextItem`, its file format, layout boxes and hit testing, which
+  strokes make up one word (time and distance), attaching and leader lines,
+  undo, and a `TextRecognizer` interface (strokes and a hint in, ranked
+  candidates out). Tests use a fake recognizer.
+- Windows: the recognizer over `InkRecognizerContainer` (strokes rebuilt
+  from our points with `InkStrokeBuilder`), the COM recognizer for number
+  hints, the EDIT box, `InputPane` for the touch keyboard, DirectWrite
+  drawing.
+
+### Order of work
+
+1. A spike: recognize our own saved strokes with both recognizers from the
+   app (C++/WinRT and COM), and measure speed and accuracy on Frank's
+   handwriting, including short numbers with and without the number hint.
+2. `TextItem` in core: model, file format v4, drawing, select, move,
+   delete, undo.
+3. Typing and the touch keyboard (the text box).
+4. Writing with the Text tool, alternatives, "To text" for lassoed ink.
+5. Labels: attaching text to a piece, leader lines, following it when it
+   moves.
+6. Later: automatic writing/drawing separation in Clean up (InkAnalyzer),
+   then dimensions (step 2c or with step 3).
+
+Questions for Frank: should a pause end a word, or only "Done"? Should
+written text keep looking like the handwriting until accepted? Which text
+height to use by default (proposed 3.5 mm, the usual drawing size)?
 
 ## Pen facts (from the earlier research)
 

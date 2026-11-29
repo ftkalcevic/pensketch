@@ -69,10 +69,22 @@ std::vector<Constraint> inferConstraints(const std::vector<Primitive>& geometry,
 // How far a constraint is from holding, in mm (angles scaled by line length).
 double constraintError(const std::vector<Primitive>& geometry, const Constraint& c);
 
+// Holds a point (or a radius) where a drag put it while the solver makes the
+// rest of the shape fit around it. Treated like a constraint.
+struct SolvePin {
+    PrimitiveId id = 0;
+    PointRef ref = PointRef::Start;
+    Vec2 pos;
+    bool isRadius = false;  // pin the radius instead of a point
+    int ctrlIndex = -1;     // spline: pin this control point instead
+    double radius = 0;
+};
+
 struct SolveOptions {
     int maxIterations = 60;
     double tolerance = 1e-5;   // mm; all constraints within this = converged
     double stayWeight = 1e-3;  // pull towards the original geometry (keeps moves small)
+    std::vector<SolvePin> pins;  // only act on primitives some constraint touches
 };
 
 struct SolveResult {

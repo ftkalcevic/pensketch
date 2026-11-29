@@ -42,7 +42,7 @@ TEST(SketchIO, RoundTripThroughString) {
 TEST(SketchIO, HeaderFields) {
     const json::Value v = documentToJson(sample());
     CHECK_EQ(v.find("format")->asString(), std::string("pensketch"));
-    CHECK_NEAR(v.find("version")->asNumber(), 2, 0);
+    CHECK_NEAR(v.find("version")->asNumber(), kSketchFormatVersion, 0);
     CHECK_EQ(v.find("units")->find("length")->asString(), std::string("mm"));
     CHECK_EQ(v.find("pointFields")->asArray().size(), std::size_t(6));
 }
