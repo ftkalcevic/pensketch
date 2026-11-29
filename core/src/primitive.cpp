@@ -170,6 +170,7 @@ Vec2 pointOf(const Primitive& p, PointRef r) {
         case PointRef::Start: return p.kind == PrimitiveKind::Circle ? p.centre : p.a;
         case PointRef::End: return p.kind == PrimitiveKind::Circle ? p.centre : p.b;
         case PointRef::Centre:
+        case PointRef::Whole:
             if (p.kind == PrimitiveKind::Spline) return pointAt(p, 0.5);
             return p.kind == PrimitiveKind::Line ? (p.a + p.b) * 0.5 : p.centre;
     }

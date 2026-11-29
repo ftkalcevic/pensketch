@@ -32,6 +32,10 @@ public:
     Color eraserColor{0.85f, 0.2f, 0.2f, 0.9f};
     Color snapColor{0.1f, 0.6f, 0.25f, 0.95f};
     Color textColor{0.12f, 0.12f, 0.16f, 1.f};
+    Color dimensionColor{0.10f, 0.42f, 0.30f, 1.f};
+    Color drivenDimensionColor{0.45f, 0.45f, 0.50f, 1.f};
+    Color paperColor{0.98f, 0.98f, 0.96f, 1.f};
+    double dimensionTextMm = 3.0;  // document mm (the app sets it from mm on the glass)
     Color leaderColor{0.45f, 0.45f, 0.55f, 1.f};  // ring at a line end the pen will join
     double snapRingPx = 9.0;
     double handlePx = 5.0;                      // radius of a drag handle dot
@@ -62,6 +66,8 @@ public:
     void drawGeometry(Canvas& canvas, const Document& doc, const ViewTransform& view) const;
     // Text items (labels with a dashed leader to their point when they sit away from it).
     void drawTexts(Canvas& canvas, const Document& doc, const ViewTransform& view) const;
+    // Dimensions: |<-- 10 mm -->| for lengths, . -- R10 mm -->) for radii.
+    void drawDimensions(Canvas& canvas, const Document& doc, const ViewTransform& view) const;
     void drawConstraints(Canvas& canvas, const Document& doc, const ViewTransform& view) const;
     void drawSuggestions(Canvas& canvas, const Document& doc, const std::vector<Suggestion>& suggestions,
                          const std::vector<Vec2>& labelPositions, const ViewTransform& view) const;

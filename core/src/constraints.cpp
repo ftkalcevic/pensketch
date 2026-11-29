@@ -38,6 +38,10 @@ const NameEntry kNames[] = {
     {ConstraintType::Concentric, "concentric", "\xE2\x97\x8E"},      // ◎
     {ConstraintType::EqualLength, "equalLength", "="},
     {ConstraintType::EqualRadius, "equalRadius", "=R"},
+    {ConstraintType::Distance, "distance", "\xE2\x86\x94"},  // ↔
+    {ConstraintType::Radius, "radius", "R"},
+    {ConstraintType::PairDistance, "pairDistance", "\xE2\x86\x94"},
+    {ConstraintType::Angle, "angle", "\xE2\x88\xA0"},  // ∠
 };
 
 // ---- Error terms ---------------------------------------------------------
@@ -91,6 +95,24 @@ bool residuals(const std::vector<Primitive>& g, const Constraint& c, std::vector
             if (!isRound(a) || !isRound(b)) return false;
             out.push_back(a->radius - b->radius);
             return true;
+        case ConstraintType::Distance:
+            if (!isLine(a) || c.driven) return false;  // a driven dimension only reports
+            out.push_back(length(*a) - c.value);
+            return true;
+        case ConstraintType::Radius:
+            if (!isRound(a) || c.driven) return false;
+            out.push_back(a->radius - c.value);
+            return true;
+        case ConstraintType::PairDistance:
+            if (!b || c.driven || isSpline(a) || isSpline(b)) return false;
+            out.push_back(pairMeasure(*a, *b, c) - c.value);
+            return true;
+        case ConstraintType::Angle: {
+            if (!isLine(a) || !isLine(b) || c.driven) return false;
+            const double s = std::min({length(*a), length(*b), 50.0});
+            out.push_back((pairMeasure(*a, *b, c) - c.value) * kDeg * s);
+            return true;
+        }
         case ConstraintType::Tangent: {
             if (!b) return false;
             if (isLine(a) && isLine(b)) return false;
@@ -223,8 +245,55 @@ const char* constraintSymbol(ConstraintType t) {
 
 bool sameConstraint(const Constraint& a, const Constraint& b) {
     if (a.type != b.type) return false;
+    if (a.type == ConstraintType::PairDistance || a.type == ConstraintType::Angle)  // one per pair
+        return (a.p1 == b.p1 && a.p2 == b.p2) || (a.p1 == b.p2 && a.p2 == b.p1);
+    if (a.type == ConstraintType::Distance || a.type == ConstraintType::Radius) return a.p1 == b.p1;  // one per piece
     if (a.p1 == b.p1 && a.p2 == b.p2 && a.r1 == b.r1 && a.r2 == b.r2) return true;
     return a.p1 == b.p2 && a.p2 == b.p1 && a.r1 == b.r2 && a.r2 == b.r1;
+}
+
+std::optional<Vec2> lineIntersection(const Primitive& a, const Primitive& b) {
+    const Vec2 r = a.b - a.a, s = b.b - b.a;
+    const double d = cross(r, s);
+    if (std::fabs(d) < 1e-9 * std::max(1.0, length(r) * length(s))) return std::nullopt;
+    const double t = cross(b.a - a.a, s) / d;
+    return a.a + r * t;
+}
+
+Vec2 armDirection(const Primitive& line, Vec2 x) {
+    const Vec2 far = distance(line.a, x) > distance(line.b, x) ? line.a : line.b;
+    const Vec2 d = far - x;
+    return length(d) > 1e-9 ? normalized(d) : normalized(line.b - line.a);
+}
+
+double pairMeasure(const Primitive& a, const Primitive& b, const Constraint& con) {
+    const bool la = a.kind == PrimitiveKind::Line, lb = b.kind == PrimitiveKind::Line;
+    if (con.type == ConstraintType::Angle) {
+        if (!la || !lb) return 0;
+        const auto x = lineIntersection(a, b);
+        double ang = 0;
+        if (!x) {
+            ang = dot(a.b - a.a, b.b - b.a) >= 0 ? 0.0 : 180.0;
+        } else {
+            const double c = std::clamp(dot(armDirection(a, *x), armDirection(b, *x)), -1.0, 1.0);
+            ang = std::acos(c) / kDeg;
+        }
+        return con.supplement ? 180.0 - ang : ang;
+    }
+    auto pointToLine = [](const Primitive& ln, Vec2 p) {
+        const Vec2 d = ln.b - ln.a;
+        const double l = length(d);
+        return l < 1e-12 ? distance(ln.a, p) : std::fabs(cross(d, p - ln.a)) / l;
+    };
+    // A Whole line is the line itself; anything else is a point (an arc or circle: its centre).
+    const bool wa = la && con.r1 == PointRef::Whole, wb = lb && con.r2 == PointRef::Whole;
+    const Vec2 pa = pointOf(a, con.r1), pb = pointOf(b, con.r2);
+    if (wa && wb) return pointToLine(a, (b.a + b.b) * 0.5);  // parallel lines: how far apart
+    if (wa) return pointToLine(a, pb);
+    if (wb) return pointToLine(b, pa);
+    if (con.axis == 1) return std::fabs(pa.x - pb.x);
+    if (con.axis == 2) return std::fabs(pa.y - pb.y);
+    return distance(pa, pb);
 }
 
 double constraintError(const std::vector<Primitive>& g, const Constraint& c) {

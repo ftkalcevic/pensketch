@@ -12,6 +12,8 @@
 
 #include "pensketch/sketch_io.h"
 #include "list_picker.h"
+#include "number_pad.h"
+#include "pensketch/dimension.h"
 #include "screen_size_dialog.h"
 
 namespace pensketch::win {
@@ -88,6 +90,14 @@ enum CommandId : int {
     kCmdTextBigger,
     kCmdBold,
     kCmdItalic,
+    kCmdDimension = 1000,
+    kCmdDimEdit,
+    kCmdDimDriven,
+    kCmdDimDelete,
+    kCmdDimTo,
+    kCmdDimToCancel,
+    kCmdDimAxis,
+    kCmdDimFlip,
 };
 
 constexpr wchar_t kHelpUrl[] = L"https://ftkalcevic.github.io/pensketch/help.html";
@@ -156,6 +166,8 @@ HMENU buildMenu() {
     AppendMenuW(sketch, MF_STRING, kCmdCleanUp, L"&Clean up into geometry\tC");
     AppendMenuW(sketch, MF_STRING, kCmdAccept, L"&Accept suggestions\tEnter");
     AppendMenuW(sketch, MF_STRING, kCmdRejectAll, L"&Reject all suggestions\tEsc");
+    AppendMenuW(sketch, MF_STRING, kCmdDimension, L"Di&mension the selected piece (length or radius)\tCtrl+D");
+    AppendMenuW(sketch, MF_STRING, kCmdDimTo, L"Dimension &to another piece or point\tCtrl+Shift+D");
     AppendMenuW(sketch, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(sketch, MF_STRING, kCmdPieceLineArc, L"Selected piece: next shape (line, arc, spline, none)\tL");
     HMENU shape = CreatePopupMenu();
@@ -205,6 +217,8 @@ HACCEL buildAccelerators() {
         {FVIRTKEY, VK_F2, kCmdReadout},
         {FVIRTKEY, VK_F1, kCmdHelp},
         {FCONTROL | FVIRTKEY, 'B', kCmdBold},
+        {FCONTROL | FVIRTKEY, 'D', kCmdDimension},
+        {FCONTROL | FSHIFT | FVIRTKEY, 'D', kCmdDimTo},
         {FCONTROL | FVIRTKEY, 'I', kCmdItalic},
         {FCONTROL | FVIRTKEY, VK_OEM_6, kCmdTextBigger},
         {FCONTROL | FVIRTKEY, VK_OEM_4, kCmdTextSmaller},
@@ -259,7 +273,8 @@ std::vector<RibbonGroup> buildRibbonGroups() {
                    {kCmdSelectAll, "Select all", glyph(0xE8B3)}}},
         {"Sketch", {{kCmdCleanUp, "Clean up", glyph(0xEB3C)},
                     {kCmdAccept, "Accept", glyph(0xE8FB)},
-                    {kCmdRejectAll, "Reject", glyph(0xE711)}}},
+                    {kCmdRejectAll, "Reject", glyph(0xE711)},
+                    {kCmdDimension, "Dimension", glyph(0xED5E)}}},
         {"View", {{kCmdShowInk, "Ink", glyph(0xEDC6)},
                   {kCmdShowBoth, "Both", glyph(0xE81E)},
                   {kCmdShowGeometry, "Geometry", glyph(0xE15B)},
@@ -532,6 +547,7 @@ void MainWindow::deliver(const std::vector<PenEvent>& events) {
 
 void MainWindow::afterChange() {
     if (auto r = ink_.takeTextEditRequest()) openTextEdit(*r);
+    if (auto d = ink_.takeDimensionRequest()) enterDimension(*d);
     const unsigned changes = ink_.takeChanges();
     if (changes & kChangeDocument) updateTitle();
     if (changes & kChangeSelection) canvas_.invalidateCache();  // selection colours are in the cache
@@ -577,6 +593,13 @@ void MainWindow::syncInkScale() {
     ink_.constraintLabelsShown = renderer_.showConstraints && renderer_.mode != DisplayMode::Ink;
     ink_.constraintLabelOffsetMm = view_.lengthToDocument(clr * 1.6);
     ink_.constraintLabelRadiusMm = view_.lengthToDocument(std::max(clr * 1.3, 4.5 * display_.pxPerMm));
+    // Dimension text is about 3 mm high on the glass at any zoom.
+    ink_.dimensionTextMm = view_.lengthToDocument(3.0 * display_.pxPerMm);
+    if (std::fabs(renderer_.dimensionTextMm - ink_.dimensionTextMm) > 1e-9) {
+        renderer_.dimensionTextMm = ink_.dimensionTextMm;
+        canvas_.invalidateCache();
+    }
+    renderer_.paperColor = kPaper;
 }
 
 void MainWindow::layoutActionBar() {
@@ -607,6 +630,37 @@ void MainWindow::layoutActionBar() {
         bar_.setButtons(std::move(b));
         bar_.layout(screenRect(inkBounds(ink_.writing())).inflated(6.0), btnPx, view);
         return;
+    }
+    // Picking the second piece or point of a dimension: only a way out.
+    if (ink_.pickingSecond()) {
+        if (const Primitive* first = doc_.findPrimitive(ink_.selectedPrimitive())) {
+            bar_.setButtons({{kCmdDimToCancel, "Cancel", glyph(0xE711)}});
+            bar_.layout(screenRect(bounds(*first)).inflated(10.0), btnPx, view);
+            return;
+        }
+    }
+    // A selected dimension.
+    if (ink_.selectedDimension() && ink_.tool() == Tool::Select && !ink_.dragging()) {
+        for (const auto& c : doc_.constraints())
+            if (c.id == ink_.selectedDimension()) {
+                const DimensionLayout L = layoutDimension(c, doc_.geometry(), ink_.dimensionTextMm);
+                Rect r;
+                r.add(L.textCentre - Vec2{0.5 * L.textWidth, 0.5 * L.textHeight});
+                r.add(L.textCentre + Vec2{0.5 * L.textWidth, 0.5 * L.textHeight});
+                std::vector<RibbonButton> b{{kCmdDimEdit, "Edit value", glyph(0xE70F)},
+                                            {kCmdDimDriven, "Driven", glyph(0xE72E)}};
+                const Primitive* pa = doc_.findPrimitive(c.p1);
+                const Primitive* pb = doc_.findPrimitive(c.p2);
+                const bool twoPoints = c.type == ConstraintType::PairDistance && pa && pb &&
+                                       !(pa->kind == PrimitiveKind::Line && c.r1 == PointRef::Whole) &&
+                                       !(pb->kind == PrimitiveKind::Line && c.r2 == PointRef::Whole);
+                if (twoPoints) b.push_back({kCmdDimAxis, "Axis", glyph(0xE7AD)});
+                if (c.type == ConstraintType::Angle) b.push_back({kCmdDimFlip, "Flip", glyph(0xE8AB)});
+                b.push_back({kCmdDimDelete, "Delete", glyph(0xE74D)});
+                bar_.setButtons(std::move(b));
+                bar_.layout(screenRect(r).inflated(8.0), btnPx, view);
+                return;
+            }
     }
     // A selected text.
     if (const auto texts = ink_.selectedTexts(); texts.size() > 1 && ink_.tool() == Tool::Select && !ink_.dragging()) {
@@ -654,6 +708,8 @@ void MainWindow::layoutActionBar() {
         // The shape button says what a tap will make it.
         const std::string next = std::string("To ") + shapeName(ink_.nextShapeOfSelected());
         std::vector<RibbonButton> buttons{{kCmdPieceLineArc, next, glyph(0xE8AB)}};
+        if (ink_.canDimensionSelected()) buttons.push_back({kCmdDimension, "Dimension", glyph(0xED5E)});
+        if (ink_.canStartPairDimension()) buttons.push_back({kCmdDimTo, "Dim to", glyph(0xE72A)});
         if (p->kind == PrimitiveKind::Spline) {
             buttons.push_back({kCmdPointAdd, "Add point", glyph(0xE710)});
             buttons.push_back({kCmdPointDelete, "Del point", glyph(0xE738)});
@@ -777,6 +833,14 @@ void MainWindow::onPaint() {
         renderer_.drawLasso(canvas_, ink_.lasso(), view_);
         // Handwriting waiting to be read as text, and a selected text's box.
         for (const auto& s : ink_.writing()) renderer_.drawStroke(canvas_, s, view_, Color{0.1f, 0.25f, 0.7f, 1.f});
+        for (const auto& c : doc_.constraints())
+            if (c.id == ink_.selectedDimension()) {  // the selected dimension's text
+                const DimensionLayout L = layoutDimension(c, doc_.geometry(), ink_.dimensionTextMm);
+                const Vec2 h{0.5 * L.textWidth + 0.8, 0.5 * L.textHeight + 0.8};
+                std::vector<Vec2> box{view_.toScreen(L.textCentre - h), view_.toScreen({L.textCentre.x + h.x, L.textCentre.y - h.y}),
+                                      view_.toScreen(L.textCentre + h), view_.toScreen({L.textCentre.x - h.x, L.textCentre.y + h.y})};
+                canvas_.strokeDashedPolyline(box, renderer_.selectionColor, 1.5, true);
+            }
         if (const TextItem* t = doc_.findText(ink_.selectedText())) {
             const Rect b = ink_.textBox(*t).inflated(0.8);
             std::vector<Vec2> box{view_.toScreen({b.minX, b.minY}), view_.toScreen({b.maxX, b.minY}),
@@ -972,6 +1036,29 @@ void MainWindow::onCommand(int id) {
             if (!ink_.textToInk(ink_.selectedText())) status_ = L"That text was typed: there is no handwriting to go back to.";
             break;
         case kCmdTextDelete: ink_.deleteText(ink_.selectedText()); break;
+        case kCmdDimension:
+        case kCmdDimEdit:
+            if (ink_.canDimensionSelected()) ink_.requestDimension();
+            else status_ = L"Select a line (for its length) or an arc or circle (for its radius) first.";
+            break;
+        case kCmdDimDriven:
+            ink_.toggleDimensionDriven(ink_.selectedDimension());
+            break;
+        case kCmdDimDelete: ink_.deleteDimension(ink_.selectedDimension()); break;
+        case kCmdDimTo:
+            if (ink_.canStartPairDimension()) {
+                ink_.startPairDimension();
+                status_ = L"Dimension to: tap the second piece or point (an end, middle or centre). Esc cancels.";
+            } else {
+                status_ = L"Select a piece first (or tap one of its ends, middle or centre), then Dim to.";
+            }
+            break;
+        case kCmdDimToCancel:
+            ink_.cancelPairDimension();
+            status_.clear();
+            break;
+        case kCmdDimAxis: ink_.cycleDimensionAxis(ink_.selectedDimension()); break;
+        case kCmdDimFlip: ink_.flipDimensionAngle(ink_.selectedDimension()); break;
         case kCmdStrokesToText:
             status_ = ink_.lassoToText() ? L"Pick what it says, or keep it as ink."
                                          : L"Lasso some strokes (not ones already cleaned up) first.";
@@ -1073,7 +1160,10 @@ void MainWindow::onCommand(int id) {
             }
             break;
         case kCmdEscape:
-            if (ink_.writingPending()) ink_.cancelWriting();
+            if (ink_.pickingSecond()) {
+                ink_.cancelPairDimension();
+                status_.clear();
+            } else if (ink_.writingPending()) ink_.cancelWriting();
             else if (!ink_.suggestions().empty()) ink_.dismissSuggestions();
             else if (!ink_.selection().empty() || ink_.selectedPrimitive()) ink_.clearSelection();
             else ink_.setTool(Tool::Draw);
@@ -1312,6 +1402,30 @@ void MainWindow::styleTextEdit() {
                  SWP_NOMOVE | SWP_NOZORDER);
 }
 
+void MainWindow::enterDimension(const InkController::DimensionRequest& r) {
+    ink_.cancel();
+    status_.clear();
+    const bool angle = r.kind == ConstraintType::Angle;
+    const wchar_t* title = angle ? L"Angle" : r.radius ? L"Radius" : r.piece2 ? L"Distance" : L"Length";
+    const auto v = showNumberPad(hwnd_, title, r.value, r.radius, &recognizer_, display_.pxPerMm,
+                                 angle ? L"\u00B0" : L"mm");
+    if (!v) return;
+    const auto result = r.piece2 ? ink_.setPairDimension(r, *v) : ink_.setDimension(r.piece, *v);
+    switch (result) {
+        case InkController::DimensionResult::Ok: status_.clear(); break;
+        case InkController::DimensionResult::Conflict:
+            status_ = L"That size can't be met with the other constraints (try Free on a piece, or another value).";
+            break;
+        case InkController::DimensionResult::Invalid:
+            status_ = angle ? L"An angle between lines is more than 0 and less than 180\u00B0." : L"That isn't a size.";
+            break;
+    }
+    afterChange();
+    updateMenu();
+    canvas_.invalidateCache();
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
 void MainWindow::updateMenu() {
     updateTextControls();
     if (!menu_) return;
@@ -1321,7 +1435,7 @@ void MainWindow::updateMenu() {
                                  kCmdAccept,     kCmdRejectAll,   kCmdPieceLineArc,    kCmdPieceMerge,
                                  kCmdPieceUnconstrain, kCmdPieceDelete, kCmdPieceToSpline, kCmdSnap,
                                  kCmdPointAdd,   kCmdPointDelete, kCmdToolText, kCmdStrokesToText, kCmdBold,
-                                 kCmdItalic};
+                                 kCmdItalic,     kCmdDimension, kCmdDimTo};
     for (int id : kItems) {
         const RibbonButtonState st = commandState(id);
         EnableMenuItem(menu_, static_cast<UINT>(id), MF_BYCOMMAND | (st.enabled ? MF_ENABLED : MF_GRAYED));
@@ -1375,6 +1489,12 @@ RibbonButtonState MainWindow::commandState(int id) const {
         case kCmdToolErase: st.checked = ink_.tool() == Tool::Erase; break;
         case kCmdToolText: st.checked = ink_.tool() == Tool::Text; break;
         case kCmdBold: st.checked = ink_.currentTextStyle().bold; break;
+        case kCmdDimension: st.enabled = ink_.canDimensionSelected(); break;
+        case kCmdDimTo: st.enabled = ink_.canStartPairDimension(); break;
+        case kCmdDimDriven:
+            for (const auto& c : doc_.constraints())
+                if (c.id == ink_.selectedDimension()) st.checked = c.driven;
+            break;
         case kCmdItalic: st.checked = ink_.currentTextStyle().italic; break;
         case kCmdTextToInk: {
             const TextItem* t = doc_.findText(ink_.selectedText());

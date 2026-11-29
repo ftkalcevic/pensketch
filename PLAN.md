@@ -645,6 +645,26 @@ handwriting stays on screen until a guess is picked; typed text is 3.5 mm.
   for a selected text has Font and Size too. Saved as optional `font`,
   `bold`, `italic` fields (still format version 4).
 
+- **Dimensions** (part of step 4, brought forward at Frank's request): select
+  a line and tap Dimension for its length, or an arc or circle for its
+  radius. A finger-sized number pad takes the value (keys, the keyboard or
+  touch keyboard, or the number written with the pen, read as a number).
+  They are driving constraints (`distance`, `radius`): the solver fits the
+  geometry to them and the rest of the shape follows; a value that can't be
+  met with the other constraints is refused. A dimension can be driven
+  (reference only, in brackets). Drawn as |<-- 40 mm -->| with extension
+  lines, and . -- R10 mm -->) from the centre; the text is about 3 mm on
+  the glass and always horizontal. Tap to select (Edit value, Driven,
+  Delete), drag to move. File format version 5.
+- **Dimensions between two pieces**: select a piece or tap one of its points
+  (end, middle, centre), tap Dim to, then tap the second piece or point. What
+  was picked decides the kind: two points a distance (straight, or
+  horizontal / vertical only, the Axis button), a point and a line the
+  distance across, near-parallel lines how far apart, other lines the angle
+  (an arc with arrows, in degrees; Flip for the other angle). Constraint
+  types `pairDistance` and `angle`, solved with both shapes; conflicts
+  refused as before. Later: writing a dimension straight onto the sketch.
+
 Not yet: picking writing out of a mixed sketch automatically (InkAnalyzer),
 rotated text, dimensions, and (Frank, later) a slider or spinner for the
 text size alongside the size list.

@@ -45,6 +45,7 @@ const char* refName(PointRef r) {
         case PointRef::Start: return "start";
         case PointRef::End: return "end";
         case PointRef::Centre: return "centre";
+        case PointRef::Whole: return "whole";
     }
     return "start";
 }
@@ -56,6 +57,7 @@ PointRef refFromName(const json::Value* v) {
     if (s == "start") return PointRef::Start;
     if (s == "end") return PointRef::End;
     if (s == "centre") return PointRef::Centre;
+    if (s == "whole") return PointRef::Whole;
     bad("unknown point reference \"" + s + "\"");
 }
 
@@ -157,11 +159,21 @@ json::Value documentToJson(const Document& doc) {
         jc.set("id", static_cast<unsigned long long>(c.id));
         jc.set("type", constraintName(c.type));
         jc.set("p1", static_cast<unsigned long long>(c.p1));
-        const bool usesRefs = c.type == ConstraintType::Coincident || c.type == ConstraintType::Tangent;
+        const bool usesRefs = c.type == ConstraintType::Coincident || c.type == ConstraintType::Tangent ||
+                              c.type == ConstraintType::PairDistance;
         if (usesRefs) jc.set("ref1", refName(c.r1));
         if (c.p2) {
             jc.set("p2", static_cast<unsigned long long>(c.p2));
             if (usesRefs) jc.set("ref2", refName(c.r2));
+        }
+        if (c.type == ConstraintType::Distance || c.type == ConstraintType::Radius ||
+            c.type == ConstraintType::PairDistance || c.type == ConstraintType::Angle) {  // version 5
+            jc.set("value", roundTo(c.value, 1e-6));
+            if (c.driven) jc.set("driven", true);
+            jc.set("offset", vecToJson(c.dimOffset));
+            if (c.axis == 1) jc.set("axis", "horizontal");
+            if (c.axis == 2) jc.set("axis", "vertical");
+            if (c.supplement) jc.set("supplement", true);
         }
         cons.push_back(std::move(jc));
     }
@@ -333,6 +345,16 @@ Document documentFromJson(const json::Value& root) {
             c.p2 = idFrom(jc, "p2");
             c.r1 = refFromName(jc.find("ref1"));
             c.r2 = refFromName(jc.find("ref2"));
+            if (c.type == ConstraintType::Distance || c.type == ConstraintType::Radius ||
+                c.type == ConstraintType::PairDistance || c.type == ConstraintType::Angle) {
+                c.value = number(require(jc, "value"), "a dimension value");
+                if (const json::Value* ax = jc.find("axis"); ax && ax->isString())
+                    c.axis = ax->asString() == "horizontal" ? 1 : ax->asString() == "vertical" ? 2 : 0;
+                if (const json::Value* sp = jc.find("supplement")) c.supplement = sp->isBool() && sp->asBool();
+                if (!(c.value > 0)) bad("a dimension value is not positive");
+                if (const json::Value* d = jc.find("driven")) c.driven = d->isBool() && d->asBool();
+                if (const json::Value* o = jc.find("offset")) c.dimOffset = vecFromJson(*o, "offset");
+            }
             cons.push_back(c);
         }
     }

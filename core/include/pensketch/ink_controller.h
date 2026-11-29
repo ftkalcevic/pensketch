@@ -207,6 +207,45 @@ public:
     Vec2 textAnchor(const TextItem& t) const;
     Rect textBox(const TextItem& t) const;
 
+    // ---- Dimensions ----
+    // A selected line gets a length, an arc or circle a radius: the app asks
+    // for the value (a request, like the text box), then setDimension makes
+    // the geometry fit it through the constraint solver (one undo step), or
+    // refuses if it can't be met with the other constraints. A dimension is
+    // tapped to select it (then edit, delete or make it driven) and dragged
+    // to move where it is drawn.
+    double dimensionTextMm = 3.0;  // document mm; the app sets it from mm on the glass
+    struct DimensionRequest {
+        PrimitiveId piece = 0;
+        ConstraintId existing = 0;  // 0: a new dimension
+        double value = 0;           // to start the entry with
+        bool radius = false;
+        // Between two pieces (piece2 set): what was picked on each, and the kind.
+        PrimitiveId piece2 = 0;
+        PointRef ref1 = PointRef::Whole, ref2 = PointRef::Whole;
+        ConstraintType kind = ConstraintType::Distance;
+        std::uint8_t axis = 0;
+        bool angle() const { return kind == ConstraintType::Angle; }
+    };
+    enum class DimensionResult { Ok, Conflict, Invalid };
+    // Two pieces: with a piece (or one of its points, tapped) selected,
+    // startPairDimension() makes the next tap pick the second piece or point;
+    // then a request comes as for one piece.
+    bool canStartPairDimension() const;
+    void startPairDimension();
+    bool pickingSecond() const { return pairFirstId_ != 0; }
+    void cancelPairDimension();
+    DimensionResult setPairDimension(const DimensionRequest& r, double value);
+    bool cycleDimensionAxis(ConstraintId id);  // between two points: straight, horizontal, vertical
+    bool flipDimensionAngle(ConstraintId id);  // an angle: the other one (180 minus)
+    bool canDimensionSelected() const;
+    void requestDimension();  // for the selected piece, or the selected dimension
+    std::optional<DimensionRequest> takeDimensionRequest();
+    DimensionResult setDimension(PrimitiveId piece, double value);
+    ConstraintId selectedDimension() const { return selectedDimension_; }
+    bool deleteDimension(ConstraintId id);
+    bool toggleDimensionDriven(ConstraintId id);
+
     // ---- Ink to geometry ----
     // Fits the selected strokes (or, with nothing selected, every stroke not
     // yet fitted) to lines, arcs and circles, replacing any geometry they had.
@@ -263,7 +302,7 @@ public:
     }
 
 private:
-    enum class Mode { Idle, Drawing, Erasing, Lassoing, Dragging, DraggingText };
+    enum class Mode { Idle, Drawing, Erasing, Lassoing, Dragging, DraggingText, DraggingDimension };
 
     void updateState(const PenEvent& e, bool contact);
     void begin(const PenEvent& e);
@@ -305,12 +344,23 @@ private:
     std::optional<TextEditRequest> editRequest_;
     TextId selectedText_ = 0;
     std::vector<TextId> lassoTexts_;  // texts picked with the lasso
+    ConstraintId selectedDimension_ = 0;
+    ConstraintId dragDimension_ = 0;
+    std::vector<Constraint> dragDimensionBefore_;
+    std::optional<DimensionRequest> dimensionRequest_;
+    PrimitiveId pairFirstId_ = 0;            // picking the second piece for a dimension
+    PointRef pairFirstRef_ = PointRef::Whole;
+    PrimitiveId lastHandleId_ = 0;           // the last handle tapped (a point to dimension from)
+    PointRef lastHandleRef_ = PointRef::Whole;
+    void pickSecond(PrimitiveId id, PointRef ref);
+    DimensionResult applyDimension(Constraint proto, double value);
     TextId dragText_ = 0;
     Vec2 dragTextGrab_;
     std::vector<TextItem> dragTextBefore_;
     double lastEventMs_ = 0;
     std::optional<TextAttachment> attachFor(Vec2 anchor, const Rect& box) const;
     std::optional<TextId> hitTextAt(Vec2 p) const;
+    bool renderedDimensionsAt(Vec2 p) const;  // a dimension's text is under p (and dimensions are shown)
     int activeControl_ = -1;
     std::vector<PrimitiveId> selectedPieces_;  // a lassoed group (two or more)
     std::vector<Vec2> inkOfAll(const std::vector<PrimitiveId>& ids) const;

@@ -68,6 +68,7 @@
   <a href="#bars">The floating bars</a>
   <a href="#splines">Splines</a>
   <a href="#snapping">Snapping</a>
+  <a href="#dimensions">Dimensions</a>
   <a href="#text">Text and labels</a>
   <a href="#views">Views and the readout</a>
   <a href="#screen">Screen size</a>
@@ -138,6 +139,7 @@
   <tr><td class="btn" data-button="Clean up">Clean up</td><td>Turns the selected strokes (or every stroke not yet cleaned up) into lines, arcs and circles, and suggests constraints. See <a href="#cleanup">Clean up</a>.</td><td class="key"><kbd>C</kbd></td></tr>
   <tr><td class="btn" data-button="Accept">Accept</td><td>Adds the suggestions that are switched on (green) and adjusts the geometry so they hold. Also picks the best guess for writing in the Text tool.</td><td class="key"><kbd>Enter</kbd></td></tr>
   <tr><td class="btn" data-button="Reject">Reject</td><td>Drops all the suggestions.</td><td class="key"><kbd>Esc</kbd></td></tr>
+  <tr><td class="btn" data-button="Dimension">Dimension</td><td>Gives the selected line a length, or the selected arc or circle a radius. See <a href="#dimensions">Dimensions</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>D</kbd></td></tr>
 </table>
 
 <h3 id="ribbon-view">View</h3>
@@ -244,6 +246,8 @@
 <table>
   <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
   <tr><td class="btn" data-bar="To ...">To Arc / To Spline / To None / To Line / To Circle</td><td>Steps the piece to the shape named on the button (the next in the cycle). See <a href="#splines">the shape cycle</a>. Same as tapping the selected piece again.</td><td class="key"><kbd>L</kbd></td></tr>
+  <tr><td class="btn" data-bar="Dimension">Dimension</td><td>A length for a line, a radius for an arc or circle: opens the number pad. Not for splines.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>D</kbd></td></tr>
+  <tr><td class="btn" data-bar="Dim to">Dim to</td><td>A dimension from this piece (or the end, middle or centre you last tapped on it) to another: tap the second piece or point next. See <a href="#dimensions-between">Dimensions between pieces</a>. While picking, the bar has only <b>Cancel</b> (or press <kbd>Esc</kbd>, or tap an empty spot).</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd></td></tr>
   <tr><td class="btn" data-bar="Merge">Merge</td><td>Joins it with the neighbour it meets end to end when they are one line (collinear) or one circle (arcs), or two splines that run into each other. Greyed when there is no such neighbour.</td><td class="key"><kbd>M</kbd></td></tr>
   <tr><td class="btn" data-bar="Free">Free</td><td>Removes the piece's constraints (horizontal, parallel, tangent...) but keeps its joins, so it can be dragged to any angle.</td><td class="key"></td></tr>
   <tr><td class="btn" data-bar="Delete">Delete</td><td>Deletes the piece; a stroke left with no geometry goes too.</td><td class="key"><kbd>Del</kbd></td></tr>
@@ -254,6 +258,16 @@
   <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
   <tr><td class="btn" data-bar="Add point">Add point</td><td>Adds a control point, keeping the curve's shape.</td><td class="key"></td></tr>
   <tr><td class="btn" data-bar="Del point">Del point</td><td>Deletes the control point you tapped (orange) and smooths the curve with one fewer. End points and the last four can't be deleted.</td><td class="key"><kbd>Del</kbd></td></tr>
+</table>
+
+<h3 id="bar-dimension">A selected dimension</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-bar="Edit value">Edit value</td><td>Opens the number pad to change the size.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-bar="Driven">Driven</td><td>On: a reference dimension. It only shows the size (in brackets) and doesn't hold it. Off again: it holds the size the piece has now.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-bar="Axis">Axis</td><td>Between two points only: steps the distance from straight to horizontal only, vertical only, and back. It holds the size it has that way now; nothing moves.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-bar="Flip">Flip</td><td>An angle only: the other angle between the same two lines (60&deg; becomes 120&deg;). Nothing moves.</td><td class="key"></td></tr>
+  <tr><td class="btn">Delete</td><td>Deletes the dimension (the geometry stays as it is).</td><td class="key"><kbd>Del</kbd></td></tr>
 </table>
 
 <h3 id="bar-pieces">Several pieces lassoed</h3>
@@ -319,6 +333,37 @@
 </ol>
 <p>A marker shows what it found: a ring on an end, a ring with a dot on a centre, a triangle on a middle, guides when lining up, a cross on a curve. Letting go on a point joins it there in the same undo step: point on point is coincident, a circle centre on another centre is concentric. Hold the pen's barrel button to drag without snapping.</p>
 
+<h2 id="dimensions">Dimensions</h2>
+<p>Select a piece (Select tool, tap it) and tap <b>Dimension</b> on its bar (or the ribbon's Sketch group, or <kbd>Ctrl</kbd>+<kbd>D</kbd>). A line gets its <b>length</b>; an arc or circle its <b>radius</b>.</p>
+<pre>  length:   |&lt;------ 40 mm ------&gt;|
+  radius:   . ----- R10 mm -----&gt;)</pre>
+<figure>
+  <img src="images/help-dimensions.png" alt="A circle with a radius dimension R25 mm and a rectangle with a length dimension of 50 mm">
+  <figcaption>A radius set to 25&nbsp;mm and the rectangle's bottom set to 50&nbsp;mm; the top followed.</figcaption>
+</figure>
+<ul>
+  <li><b>Entering the value</b>: a number pad opens with the size the piece has now. Tap the keys, type, use the touch keyboard, or write the number with the pen in the box beside the keys (it is read as a number after a short pause). A radius also takes a diameter written as &Oslash;20 or D20. <b>OK</b> or <kbd>Enter</kbd> applies it.</li>
+  <li><b>Driving</b>: the geometry changes to fit, and the rest of the shape follows through its constraints (dimension the bottom of a constrained rectangle and the top follows). If the size can't be met with the other constraints, nothing changes and the readout says so; try <b>Free</b> on a piece, or another value. Undo takes it back in one step.</li>
+  <li><b>Editing</b>: tap a dimension's text to select it; its bar has Edit value, Driven and Delete. Drag the text to move it: a length's dimension line slides nearer or further from the line, a radius's leader turns about the centre.</li>
+  <li><b>Driven</b> dimensions are for reference: grey, in brackets, showing what the piece measures as it changes.</li>
+  <li>The text is about 3&nbsp;mm high on the glass at any zoom, and always reads left to right.</li>
+</ul>
+
+<h3 id="dimensions-between">Dimensions between pieces</h3>
+<p>Select the first piece, or tap one of its points (an end, the middle triangle or a centre) to pick that point, then tap <b>Dim to</b> on the bar (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>). Now tap the second piece, or one of its points (they show on the piece under the pen). The kind of dimension follows from what you picked:</p>
+<table>
+  <tr><th>Picked</th><th>Dimension</th></tr>
+  <tr><td>Two points (ends, middles, centres; an arc or circle picked whole counts as its centre)</td><td>The distance between them, straight. If they are nearly level it starts horizontal only, nearly upright vertical only; <b>Axis</b> changes that.</td></tr>
+  <tr><td>A point and a line</td><td>The distance straight across from the point to the line.</td></tr>
+  <tr><td>Two lines nearly parallel (within 5&deg;)</td><td>How far apart they are; they stay parallel as it changes.</td></tr>
+  <tr><td>Two other lines</td><td>The angle between them, drawn as an arc with arrows where they meet (or would meet), in degrees. <b>Flip</b> gives the other angle.</td></tr>
+</table>
+<figure>
+  <img src="images/help-dimensions-pair.png" alt="A plate with a horizontal 35 mm between two hole centres, 25 mm from the left side to a centre, 40 mm between the top and bottom, and a 30 degree angle between the top edge and a slanted line">
+  <figcaption>Between pieces: 35&nbsp;mm centre to centre (horizontal), 25&nbsp;mm from a side to a centre, 40&nbsp;mm between parallel sides, and the slanted line set to 30&deg; from the top edge.</figcaption>
+</figure>
+<p>The number pad opens with what it measures now (degrees for an angle) and the geometry moves to fit, just as for one piece: both pieces' shapes follow, and a value that can't be met is refused. Edit value, Driven, Delete and dragging the text work the same; dragging an angle's text changes the arc's radius and which side it sits.</p>
+
 <h2 id="text">Text and labels</h2>
 <ul>
   <li><b>Write it</b>: choose <b>Text</b> (<kbd>T</kbd>) and write. The strokes show in blue and are not added to the sketch. After a 1&nbsp;second pause (or <b>Done</b>) Windows reads them and the bar shows the guesses. Tap the right one: it becomes text where you wrote it, at about the size you wrote it, and keeps your handwriting (<b>To ink</b> brings it back). Writing more after the guesses appear reads it all again.</li>
@@ -366,7 +411,7 @@
   <li>Draw one shape per stroke where you can; corners are found within a stroke, and separate strokes that meet are joined by Clean up and auto join.</li>
   <li>If a fit is wrong, select the stroke (lasso) and Clean up again, or tap the piece to step its shape.</li>
   <li>Constraints that conflict can't all be met; the preview disappears and Accept says so. Undo and switch one off.</li>
-  <li>Not yet: dimensions, rotated text, dragging several pieces at once, picking writing out of a mixed sketch automatically, and sending the sketch to Alibre Design (the next step).</li>
+  <li>Not yet: writing a dimension straight onto the sketch, rotated text, dragging several pieces at once, picking writing out of a mixed sketch automatically, and sending the sketch to Alibre Design (the next step).</li>
 </ul>
 
 </main>

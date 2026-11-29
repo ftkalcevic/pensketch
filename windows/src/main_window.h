@@ -81,6 +81,7 @@ private:
     void pickTextSize();
     void updateTextControls();  // the ribbon's Font and Size buttons show the current style
     void styleTextEdit();       // the text box in the style of what it edits
+    void enterDimension(const InkController::DimensionRequest& r);  // the number pad, then set it
     bool barPointer(UINT msg, WPARAM wp, LPARAM lp);
     bool barMouse(UINT msg, LPARAM lp);
     // Fingers pan (one) and zoom (two) when they don't draw, and tap

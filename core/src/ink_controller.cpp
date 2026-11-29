@@ -5,6 +5,7 @@
 #include <memory>
 #include <set>
 
+#include "pensketch/dimension.h"
 #include "pensketch/hit_test.h"
 
 namespace pensketch {
@@ -133,6 +134,11 @@ void InkController::begin(const PenEvent& e) {
         drag_.emplace(doc_.geometry(), doc_.constraints(), *h, e.pos);
         drag_->setSnap(cont.snapMm, snapDrag && !(e.buttons & kButtonBarrel));
         changes_ |= kChangeSelection;
+    } else if (tool_ == Tool::Select && renderedDimensionsAt(e.pos)) {
+        // Press on a dimension's text: drag it (a tap selects it).
+        mode_ = Mode::DraggingDimension;
+        dragDimension_ = *hitDimension(doc_.constraints(), doc_.geometry(), e.pos, dimensionTextMm, handleRadiusMm * 0.3);
+        dragDimensionBefore_ = doc_.constraints();
     } else if (tool_ == Tool::Select && hitTextAt(e.pos) &&
                !hitPrimitive(doc_.geometry(), e.pos, handleRadiusMm * 0.5)) {
         // Press on a text: drag it (a tap selects it).
@@ -170,6 +176,12 @@ void InkController::extend(const PenEvent& e) {
     } else if (mode_ == Mode::Lassoing) {
         if (lasso_.empty() || lasso_.back() != e.pos) lasso_.push_back(e.pos);
         changes_ |= kChangeSelection;
+    } else if (mode_ == Mode::DraggingDimension) {
+        std::vector<Constraint> c = doc_.constraints();
+        for (auto& k : c)
+            if (k.id == dragDimension_) moveDimension(k, doc_.geometry(), e.pos);
+        doc_.setGeometry(doc_.geometry(), std::move(c));
+        changes_ |= kChangeDocument;
     } else if (mode_ == Mode::DraggingText) {
         std::vector<TextItem> t = dragTextBefore_;
         const Vec2 d = e.pos - dragTextGrab_;
@@ -256,6 +268,18 @@ void InkController::finish() {
         changes_ |= kChangeEraser;
     } else if (mode_ == Mode::Lassoing) {
         finishLasso();
+    } else if (mode_ == Mode::DraggingDimension) {
+        const bool moved = !(doc_.constraints() == dragDimensionBefore_);
+        if (moved)
+            undo_.pushApplied(std::make_unique<GeometryCommand>("Move dimension", doc_.geometry(), dragDimensionBefore_,
+                                                                doc_.geometry(), doc_.constraints()));
+        selectedDimension_ = dragDimension_;
+        selectedPrimitive_ = 0;
+        selectedText_ = 0;
+        lassoTexts_.clear();
+        selection_.clear();
+        dragDimension_ = 0;
+        changes_ |= kChangeSelection | (moved ? kChangeDocument : 0u);
     } else if (mode_ == Mode::DraggingText) {
         const bool moved = !(doc_.texts() == dragTextBefore_);
         if (moved) undo_.pushApplied(std::make_unique<TextCommand>("Move text", dragTextBefore_, doc_.texts()));
@@ -286,6 +310,22 @@ void InkController::finish() {
             changes_ |= kChangeDocument;
         }
         activeControl_ = drag_->handle().kind == HandleKind::Control ? drag_->handle().index : -1;
+        if (!drag_->moved()) {
+            // A tap on a handle names a point: an end, a line's middle, a centre.
+            const HandleKind k = drag_->handle().kind;
+            const PointRef ref = k == HandleKind::Start ? PointRef::Start
+                                 : k == HandleKind::End ? PointRef::End
+                                 : (k == HandleKind::Middle || k == HandleKind::Centre) ? PointRef::Centre
+                                                                                        : PointRef::Whole;
+            if (pickingSecond()) {
+                pickSecond(id, ref);
+                drag_.reset();
+                mode_ = Mode::Idle;
+                return;
+            }
+            lastHandleId_ = id;
+            lastHandleRef_ = ref;
+        }
         selectedPrimitive_ = id;  // a drag (or a tap on a handle) selects the piece
         selection_.clear();
         drag_.reset();
@@ -425,6 +465,10 @@ void InkController::abort() {
     } else if (mode_ == Mode::Lassoing) {
         lasso_.clear();
         changes_ |= kChangeSelection;
+    } else if (mode_ == Mode::DraggingDimension) {
+        doc_.setGeometry(doc_.geometry(), dragDimensionBefore_);
+        dragDimension_ = 0;
+        changes_ |= kChangeDocument;
     } else if (mode_ == Mode::DraggingText) {
         doc_.setTexts(dragTextBefore_);
         dragText_ = 0;
@@ -442,7 +486,8 @@ void InkController::abort() {
 void InkController::cancel() {
     if (mode_ == Mode::Drawing || mode_ == Mode::Lassoing) {
         abort();
-    } else if (mode_ == Mode::Erasing || mode_ == Mode::Dragging || mode_ == Mode::DraggingText) {
+    } else if (mode_ == Mode::Erasing || mode_ == Mode::Dragging || mode_ == Mode::DraggingText ||
+               mode_ == Mode::DraggingDimension) {
         finish();  // keep what was erased (or where it was dragged), as one undo step
     }
 }
@@ -481,6 +526,7 @@ void InkController::clear() {
 void InkController::setTool(Tool t) {
     if (t == tool_) return;
     cancel();
+    pairFirstId_ = 0;
     if (tool_ == Tool::Text && !writing_.empty()) {
         // Leaving the Text tool: unrecognized writing stays as sketch ink.
         if (recognized_ && !candidates_.empty()) acceptWriting(0);
@@ -490,6 +536,7 @@ void InkController::setTool(Tool t) {
     if (t != Tool::Select) {
         selectedText_ = 0;
         lassoTexts_.clear();
+        selectedDimension_ = 0;
     }
     if (t != Tool::Select) {
         selectedPrimitive_ = 0;
@@ -503,7 +550,10 @@ bool InkController::isSelected(StrokeId id) const {
 }
 
 void InkController::clearSelection() {
-    if (selection_.empty() && !selectedPrimitive_ && selectedPieces_.empty() && !selectedText_ && lassoTexts_.empty()) return;
+    if (selection_.empty() && !selectedPrimitive_ && selectedPieces_.empty() && !selectedText_ && lassoTexts_.empty() &&
+        !selectedDimension_)
+        return;
+    selectedDimension_ = 0;
     selection_.clear();
     selectedPrimitive_ = 0;
     selectedPieces_.clear();
@@ -515,7 +565,10 @@ void InkController::clearSelection() {
 
 void InkController::selectPrimitive(PrimitiveId id) {
     selectedPrimitive_ = doc_.findPrimitive(id) ? id : 0;
-    if (selectedPrimitive_) selection_.clear();
+    if (selectedPrimitive_) {
+        selection_.clear();
+        selectedDimension_ = 0;
+    }
     changes_ |= kChangeSelection;
 }
 
@@ -541,6 +594,11 @@ bool InkController::tappableAt(Vec2 p) const {
 bool InkController::tapAt(Vec2 p) {
     if (!suggestions_.empty() && toggleSuggestionAt(p)) return true;
     if (tool_ != Tool::Select) return false;
+    if (pickingSecond()) {
+        if (auto pid = hitPrimitive(doc_.geometry(), p, handleRadiusMm)) pickSecond(*pid, PointRef::Whole);
+        else cancelPairDimension();  // tapped nothing: stop
+        return true;
+    }
     if (constraintLabelsShown) {
         if (auto cid = hitConstraintLabel(doc_.geometry(), doc_.constraints(), p, constraintLabelOffsetMm,
                                           constraintLabelRadiusMm))
@@ -551,8 +609,10 @@ bool InkController::tapAt(Vec2 p) {
     activeControl_ = -1;
     selectedText_ = 0;
     lassoTexts_.clear();
+    selectedDimension_ = 0;
     if (auto pid = hitPrimitive(doc_.geometry(), p, handleRadiusMm)) {
         if (*pid == selectedPrimitive_) return cycleSelectedShape();  // a second tap steps its shape on
+        lastHandleId_ = 0;  // the piece, not one of its points
         selectedPrimitive_ = *pid;
         selection_.clear();
         return true;
@@ -738,6 +798,14 @@ void InkController::dropStaleState() {
     if (selectedPrimitive_ && !doc_.findPrimitive(selectedPrimitive_)) {
         selectedPrimitive_ = 0;
         changes_ |= kChangeSelection;
+    }
+    if (selectedDimension_) {
+        bool found = false;
+        for (const auto& c : doc_.constraints()) found = found || c.id == selectedDimension_;
+        if (!found) {
+            selectedDimension_ = 0;
+            changes_ |= kChangeSelection;
+        }
     }
     if (selectedText_ && !doc_.findText(selectedText_)) {
         selectedText_ = 0;

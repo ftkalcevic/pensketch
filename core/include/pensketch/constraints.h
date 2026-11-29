@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,11 @@ enum class ConstraintType : std::uint8_t {
     Concentric,     // arcs/circles p1, p2 share a centre
     EqualLength,    // lines p1, p2
     EqualRadius,    // arcs/circles p1, p2
+    Distance,       // dimension: line p1 is `value` mm long
+    Radius,         // dimension: arc or circle p1 has radius `value` mm
+    PairDistance,   // dimension between two pieces, `value` mm: parallel lines apart, a centre from a line,
+                    // or two centres apart (arcs and circles count by their centres)
+    Angle,          // dimension: lines p1 and p2 meet at `value` degrees
 };
 
 using ConstraintId = std::uint64_t;
@@ -31,9 +37,18 @@ struct Constraint {
     PrimitiveId p2 = 0;  // 0 for single-primitive constraints
     PointRef r1 = PointRef::Start;
     PointRef r2 = PointRef::Start;
+    // Dimensions only:
+    double value = 0;    // mm
+    bool driven = false; // a reference dimension: shows the size, doesn't set it
+    Vec2 dimOffset;      // where it is drawn: Distance: x = signed offset from the line (mm, to its left);
+                         // Radius: the direction from the centre to the leader's end; see dimension.h for the rest
+    std::uint8_t axis = 0;    // PairDistance between two points: 0 straight, 1 horizontal only, 2 vertical only
+    bool supplement = false;  // Angle: the other angle (180 minus the one between the arms)
 
     bool operator==(const Constraint& o) const {
-        return id == o.id && type == o.type && p1 == o.p1 && p2 == o.p2 && r1 == o.r1 && r2 == o.r2;
+        return id == o.id && type == o.type && p1 == o.p1 && p2 == o.p2 && r1 == o.r1 && r2 == o.r2 &&
+               value == o.value && driven == o.driven && dimOffset == o.dimOffset && axis == o.axis &&
+               supplement == o.supplement;
     }
     bool involves(PrimitiveId p) const { return p1 == p || (p2 != 0 && p2 == p); }
 };
@@ -65,6 +80,17 @@ std::vector<Constraint> inferConstraints(const std::vector<Primitive>& geometry,
                                          const std::vector<Constraint>& existing,
                                          const std::vector<PrimitiveId>& focus,
                                          const InferOptions& opts = {});
+
+// What a two-piece dimension measures now (c.p1 is a, c.p2 is b): the distance
+// in mm, or the angle in degrees (0 to 180, between the lines' arms running
+// away from where they meet; its supplement if c.supplement). Distances: a
+// Whole line is measured to perpendicularly; points by c.r1 / c.r2, straight
+// or along one axis (c.axis).
+double pairMeasure(const Primitive& a, const Primitive& b, const Constraint& c);
+// Where two lines meet (or would, extended), if they aren't parallel.
+std::optional<Vec2> lineIntersection(const Primitive& a, const Primitive& b);
+// A line's arm running away from point x (towards its far end).
+Vec2 armDirection(const Primitive& line, Vec2 x);
 
 // How far a constraint is from holding, in mm (angles scaled by line length).
 double constraintError(const std::vector<Primitive>& geometry, const Constraint& c);

@@ -18,7 +18,8 @@ enum class PrimitiveKind : std::uint8_t { Line, Arc, Circle, Spline };
 using PrimitiveId = std::uint64_t;
 
 // Which point of a primitive a constraint refers to.
-enum class PointRef : std::uint8_t { Start, End, Centre };
+// Whole: the piece itself rather than one of its points (a dimension to a line).
+enum class PointRef : std::uint8_t { Start, End, Centre, Whole };
 
 struct Primitive {
     PrimitiveId id = 0;

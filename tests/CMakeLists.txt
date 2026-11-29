@@ -28,6 +28,7 @@ add_executable(pensketch_tests
   test_snap.cpp
   test_text.cpp
   test_help.cpp
+  test_dimension.cpp
 )
 target_link_libraries(pensketch_tests PRIVATE pensketch_core)
 target_compile_definitions(pensketch_tests PRIVATE PENSKETCH_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"

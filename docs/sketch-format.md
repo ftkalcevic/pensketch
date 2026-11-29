@@ -1,4 +1,4 @@
-# Sketch file format (version 3)
+# Sketch file format (version 5)
 
 PenSketch saves sketches as UTF-8 JSON. The file is also the hand-off from the
 sketching machine to the Alibre machine, so it is versioned and documented here.
@@ -71,6 +71,29 @@ Version 2 adds two optional arrays. Version 1 files (strokes only) still load.
 
 Constraints that refer to missing geometry are dropped on load. Geometry
 coordinates are rounded to 0.0001 mm.
+
+## Dimensions (version 5)
+
+Version 5 adds two constraint types, `distance` (a line's length; `p1` is
+the line) and `radius` (an arc's or circle's; `p1`), with:
+
+| Field | Meaning |
+|---|---|
+| `value` | The size in mm |
+| `driven` | Optional, true for a reference dimension (shown, not held) |
+| `offset` | Where it is drawn: for a distance `[d, 0]`, the dimension line's offset from the line in mm (positive to the left of start to end, which is below it on screen for a line drawn left to right); for a radius, the direction from the centre to the leader's end |
+
+Dimensions between two pieces (also version 5) are `pairDistance` and
+`angle`, with `p1` and `p2` the two
+pieces and the fields above, plus:
+
+| Field | Meaning |
+|---|---|
+| `ref1`, `ref2` | `pairDistance` only: what was picked on each piece: `start`, `end`, `centre` (a centre, or a line's middle), or `whole` (the line itself, measured to straight across). An arc or circle is always a point |
+| `axis` | `pairDistance` between two points only, optional: `horizontal` or `vertical` for the distance along that axis; absent means straight |
+| `supplement` | `angle` only, optional: true for the other angle (180 minus the angle between the lines' arms running away from where they meet) |
+| `value` | mm, or degrees for an angle (more than 0, less than 180) |
+| `offset` | Where it is drawn: two points: `[d, 0]`, the dimension line's offset to the left of first to second (or, for horizontal / vertical, from the first point's y / x); parallel lines: `[s, 0]`, how far along the first line it sits; a point from a line: unused; an angle: `[r, 0]`, the arc's radius |
 
 ## Text (version 4)
 

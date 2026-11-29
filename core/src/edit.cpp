@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 
+#include "pensketch/dimension.h"
 #include "pensketch/fitting.h"
 #include "pensketch/spline.h"
 
@@ -480,6 +481,7 @@ std::optional<PrimitiveId> mergeWithNeighbour(std::vector<Primitive>& geometry, 
     for (Constraint c : constraints) {
         const bool onP = c.involves(id), onO = c.involves(o.id);
         if (onP && onO) continue;  // between the two: the join itself, parallel, ...
+        if ((onP || onO) && isDimension(c.type)) continue;  // the merged piece's size is new
         if (!onP && !onO) {
             out.push_back(c);
             continue;
@@ -651,7 +653,7 @@ std::optional<ConstraintId> hitConstraintLabel(const std::vector<Primitive>& geo
     std::optional<ConstraintId> best;
     double bestD = radiusMm;
     for (const auto& c : constraints) {
-        if (c.type == ConstraintType::Coincident) continue;
+        if (c.type == ConstraintType::Coincident || isDimension(c.type)) continue;  // dimensions have their own
         const double d = distance(p, constraintLabelPos(geometry, c, offsetMm));
         if (d <= bestD) {
             bestD = d;

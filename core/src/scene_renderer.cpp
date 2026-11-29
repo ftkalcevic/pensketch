@@ -1,5 +1,7 @@
 #include "pensketch/scene_renderer.h"
 
+#include "pensketch/dimension.h"
+
 #include <algorithm>
 
 namespace pensketch {
@@ -49,6 +51,7 @@ std::size_t SceneRenderer::drawDocument(Canvas& canvas, const Document& doc, con
         drawGeometry(canvas, doc, view);
         if (showConstraints) drawConstraints(canvas, doc, view);
     }
+    if (mode != DisplayMode::Ink) drawDimensions(canvas, doc, view);
     drawTexts(canvas, doc, view);
     return drawn;
 }
@@ -90,10 +93,42 @@ void SceneRenderer::drawTexts(Canvas& canvas, const Document& doc, const ViewTra
     }
 }
 
+void SceneRenderer::drawDimensions(Canvas& canvas, const Document& doc, const ViewTransform& view) const {
+    for (const auto& c : doc.constraints()) {
+        if (!isDimension(c.type)) continue;
+        const DimensionLayout L = layoutDimension(c, doc.geometry(), dimensionTextMm);
+        if (!L.ok) continue;
+        const Color col = c.driven ? drivenDimensionColor : dimensionColor;
+        // Pieces that run on from one another (an angle's arc) are drawn as one line.
+        std::vector<Vec2> run;
+        for (std::size_t i = 0; i < L.lines.size(); ++i) {
+            const auto& ln = L.lines[i];
+            if (run.empty()) run.push_back(view.toScreen(ln[0]));
+            run.push_back(view.toScreen(ln[1]));
+            const bool next = i + 1 < L.lines.size() && distance(L.lines[i + 1][0], ln[1]) < 1e-9;
+            if (!next) {
+                canvas.strokePolyline(run, col, 1.2, false);
+                run.clear();
+            }
+        }
+        for (const auto& a : L.arrows)
+            canvas.fillPolygon({view.toScreen(a[0]), view.toScreen(a[1]), view.toScreen(a[2])}, col);
+        for (Vec2 d : L.dots) canvas.fillCircle(view.toScreen(d), 2.5, col);
+        // Horizontal text (never upside down) on a patch of paper.
+        Rect box;
+        box.add(view.toScreen(L.textCentre - Vec2{0.5 * L.textWidth, 0.5 * L.textHeight}));
+        box.add(view.toScreen(L.textCentre + Vec2{0.5 * L.textWidth, 0.5 * L.textHeight}));
+        canvas.fillRect(box.inflated(1.0), paperColor);
+        canvas.drawText(box.inflated(2.0), L.text, view.lengthToScreen(L.textHeight) * kTextEmPerHeight, col,
+                        Canvas::Font::Ui);
+    }
+}
+
 void SceneRenderer::drawConstraints(Canvas& canvas, const Document& doc, const ViewTransform& view) const {
     const double r = constraintLabelRadiusPx > 0 ? constraintLabelRadiusPx : labelRadiusPx * 0.7;
     for (const auto& c : doc.constraints()) {
         if (c.type == ConstraintType::Coincident) continue;  // the shared end dot shows these
+        if (isDimension(c.type)) continue;                   // drawn as dimensions
         const Vec2 at = view.toScreen(constraintAnchor(doc.geometry(), c)) + Vec2{r * 1.6, r * 1.6};
         canvas.drawLabel(at, r, constraintSymbol(c.type), Color{1, 1, 1, 1}, constraintColor);
     }
