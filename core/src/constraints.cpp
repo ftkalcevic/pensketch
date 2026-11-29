@@ -42,6 +42,7 @@ const NameEntry kNames[] = {
     {ConstraintType::Radius, "radius", "R"},
     {ConstraintType::PairDistance, "pairDistance", "\xE2\x86\x94"},
     {ConstraintType::Angle, "angle", "\xE2\x88\xA0"},  // ∠
+    {ConstraintType::Symmetric, "symmetric", "\xE2\x87\x94"},  // ⇔
 };
 
 // ---- Error terms ---------------------------------------------------------
@@ -123,6 +124,13 @@ bool residuals(const std::vector<Primitive>& g, const Constraint& c, std::vector
                 out.push_back(cross(tangentAt(*a, c.r1), tangentAt(*b, c.r2)) * s);
                 return true;
             }
+            if (isRound(a) && isRound(b) && c.r1 == PointRef::Centre && c.r2 == PointRef::Centre) {
+                // Two arcs or circles touching: centres the radii apart (added
+                // outside, or the difference when one is inside the other).
+                const double want = c.axis == 1 ? std::fabs(a->radius - b->radius) : a->radius + b->radius;
+                out.push_back(distance(a->centre, b->centre) - want);
+                return true;
+            }
             if (isLine(a) || isLine(b)) {
                 const Primitive* ln = isLine(a) ? a : b;
                 const Primitive* rd = isLine(a) ? b : a;
@@ -130,6 +138,7 @@ bool residuals(const std::vector<Primitive>& g, const Constraint& c, std::vector
                 const Vec2 dir = ln->b - ln->a;
                 const double l = length(dir);
                 if (l < 1e-12) { out.push_back(0); return true; }
+                if (!isRound(rd)) return false;
                 if (rd->kind == PrimitiveKind::Circle || rr == PointRef::Centre) {
                     // Line touches the circle: distance from centre to the line = radius.
                     const double dist = std::fabs(cross(dir, rd->centre - ln->a)) / l;
@@ -147,6 +156,20 @@ bool residuals(const std::vector<Primitive>& g, const Constraint& c, std::vector
             const Vec2 u = p - a->centre, v = p - b->centre;
             const double lu = length(u), lv = length(v);
             out.push_back(lu < 1e-12 || lv < 1e-12 ? 0 : cross(u, v) / (lu * lv) * std::min(a->radius, b->radius));
+            return true;
+        }
+        case ConstraintType::Symmetric: {
+            // The middle of the two points on the line, and the two points
+            // square across it.
+            const Primitive* ax = c.p3 ? findPrim(g, c.p3) : nullptr;
+            if (!b || !ax || !isLine(ax)) return false;
+            const Vec2 pa = pointOf(*a, c.r1), pb = pointOf(*b, c.r2);
+            const Vec2 d = ax->b - ax->a;
+            const double l = length(d);
+            if (l < 1e-12) { out.push_back(0); out.push_back(0); return true; }
+            const Vec2 u = d / l;
+            out.push_back(cross(u, (pa + pb) * 0.5 - ax->a));
+            out.push_back(dot(pb - pa, u));
             return true;
         }
     }
@@ -248,6 +271,9 @@ bool sameConstraint(const Constraint& a, const Constraint& b) {
     if (a.type == ConstraintType::PairDistance || a.type == ConstraintType::Angle)  // one per pair
         return (a.p1 == b.p1 && a.p2 == b.p2) || (a.p1 == b.p2 && a.p2 == b.p1);
     if (a.type == ConstraintType::Distance || a.type == ConstraintType::Radius) return a.p1 == b.p1;  // one per piece
+    if (a.p3 != b.p3) return false;
+    if (a.type == ConstraintType::Tangent && a.r1 == PointRef::Centre && a.r2 == PointRef::Centre && a.axis != b.axis)
+        return false;
     if (a.p1 == b.p1 && a.p2 == b.p2 && a.r1 == b.r1 && a.r2 == b.r2) return true;
     return a.p1 == b.p2 && a.p2 == b.p1 && a.r1 == b.r2 && a.r2 == b.r1;
 }
@@ -315,8 +341,23 @@ Vec2 constraintAnchor(const std::vector<Primitive>& g, const Constraint& c) {
         case ConstraintType::Coincident: return pointOf(*a, c.r1);
         case ConstraintType::Concentric: return a->centre;
         case ConstraintType::Tangent:
+            if (b && (a->kind == PrimitiveKind::Line) != (b->kind == PrimitiveKind::Line) && (a->isRound() || b->isRound()) &&
+                (c.r1 == PointRef::Whole || c.r2 == PointRef::Whole || c.r1 == PointRef::Centre || c.r2 == PointRef::Centre)) {
+                // A line touching an arc or circle: where it touches.
+                const Primitive& ln = a->kind == PrimitiveKind::Line ? *a : *b;
+                const Primitive& rd = a->kind == PrimitiveKind::Line ? *b : *a;
+                const Vec2 u = normalized(ln.b - ln.a);
+                return ln.a + u * dot(rd.centre - ln.a, u);
+            }
+            if (b && a->isRound() && b->isRound() && c.r1 == PointRef::Centre && c.r2 == PointRef::Centre) {
+                const Vec2 d = distance(a->centre, b->centre) > 1e-9 ? normalized(b->centre - a->centre) : Vec2{1, 0};
+                return a->centre + d * (c.axis == 1 && a->radius < b->radius ? -a->radius : a->radius);
+            }
             if (a->hasEnds() && c.r1 != PointRef::Centre) return pointOf(*a, c.r1);
             return b ? (mid(*a) + mid(*b)) * 0.5 : mid(*a);
+        case ConstraintType::Symmetric:
+            if (b) return (pointOf(*a, c.r1) + pointOf(*b, c.r2)) * 0.5;  // on the line, between them
+            return mid(*a);
         case ConstraintType::Perpendicular:
             if (b) {
                 // At the corner if the lines meet, else between their midpoints.
@@ -469,6 +510,96 @@ std::vector<Constraint> inferConstraints(const std::vector<Primitive>& g,
                 }
         }
 
+    // Touching: a line and an arc or circle, or two of those, nearly tangent
+    // (they needn't share an end, or be one shape).
+    auto touchTol = [&](double r) { return std::max(3.0 * o.jitterMm, 0.06 * r); };
+    for (const auto& p : g) {
+        if (!p.isRound() || p.construction) continue;
+        for (const auto& q : g) {
+            if (q.id == p.id || q.construction || !(inFocus(p) || inFocus(q))) continue;
+            Constraint c;
+            c.type = ConstraintType::Tangent;
+            if (q.kind == PrimitiveKind::Line && length(q) > 1e-6) {
+                const Vec2 u = normalized(q.b - q.a);
+                const double t = dot(p.centre - q.a, u);
+                if (t < -touchTol(p.radius) || t > length(q) + touchTol(p.radius)) continue;  // beside the segment
+                const double dist = std::fabs(cross(u, p.centre - q.a));
+                if (std::fabs(dist - p.radius) > touchTol(p.radius)) continue;
+                // Already tangent where they share an end?
+                bool atEnd = false;
+                for (const auto& e : existing)
+                    atEnd = atEnd || (e.type == ConstraintType::Tangent && e.involves(p.id) && e.involves(q.id));
+                if (atEnd) continue;
+                c.p1 = q.id;
+                c.r1 = PointRef::Whole;
+                c.p2 = p.id;
+                c.r2 = PointRef::Centre;
+                add(c);
+            } else if (q.isRound() && q.id > p.id) {
+                const double dc = distance(p.centre, q.centre);
+                const double tol = touchTol(std::min(p.radius, q.radius));
+                c.p1 = p.id;
+                c.r1 = PointRef::Centre;
+                c.p2 = q.id;
+                c.r2 = PointRef::Centre;
+                if (std::fabs(dc - (p.radius + q.radius)) <= tol) {
+                    add(c);
+                } else if (dc > tol && std::fabs(dc - std::fabs(p.radius - q.radius)) <= tol) {
+                    c.axis = 1;
+                    add(c);
+                }
+            }
+        }
+    }
+
+    // Symmetric about a construction line: points (ends, centres) of two
+    // pieces that nearly mirror each other across it.
+    for (const auto& ax : g) {
+        if (!ax.construction || ax.kind != PrimitiveKind::Line || length(ax) < 1e-6) continue;
+        const Vec2 u = normalized(ax.b - ax.a);
+        auto mirror = [&](Vec2 p) {
+            const Vec2 f = ax.a + u * dot(p - ax.a, u);
+            return f * 2.0 - p;
+        };
+        struct Pt {
+            PrimitiveId id;
+            PointRef ref;
+            Vec2 pos;
+        };
+        std::vector<Pt> pts;
+        for (const auto& p : g) {
+            if (p.id == ax.id || p.construction) continue;
+            if (p.hasEnds()) {
+                pts.push_back({p.id, PointRef::Start, p.a});
+                pts.push_back({p.id, PointRef::End, p.b});
+            }
+            if (p.isRound()) pts.push_back({p.id, PointRef::Centre, p.centre});
+        }
+        const double tol = std::max(4.0 * o.jitterMm, 1.0);
+        for (std::size_t i = 0; i < pts.size(); ++i)
+            for (std::size_t j = i + 1; j < pts.size(); ++j) {
+                const Pt &a = pts[i], &b = pts[j];
+                if (!(focus.empty() || focus.count(a.id) || focus.count(b.id))) continue;
+                if (std::fabs(cross(u, a.pos - ax.a)) <= tol) continue;  // on the line itself
+                if (distance(mirror(a.pos), b.pos) > tol) continue;
+                if (a.id == b.id && a.ref == b.ref) continue;
+                Constraint c;
+                c.type = ConstraintType::Symmetric;
+                c.p1 = a.id;
+                c.r1 = a.ref;
+                c.p2 = b.id;
+                c.r2 = b.ref;
+                c.p3 = ax.id;
+                // Not when the two points are already one (joined).
+                bool joined = false;
+                for (const auto& e : existing)
+                    joined = joined || (e.type == ConstraintType::Coincident &&
+                                        ((e.p1 == a.id && e.r1 == a.ref && e.p2 == b.id && e.r2 == b.ref) ||
+                                         (e.p2 == a.id && e.r2 == a.ref && e.p1 == b.id && e.r1 == b.ref)));
+                if (!joined) add(c);
+            }
+    }
+
     // Concentric and equal radius.
     for (std::size_t i = 0; i < g.size(); ++i)
         for (std::size_t j = i + 1; j < g.size(); ++j) {
@@ -528,9 +659,9 @@ SolveResult solveConstraints(std::vector<Primitive>& g, const std::vector<Constr
         return it->second == id ? id : it->second = root(it->second);
     };
     for (const auto& c : cons) {
-        const PrimitiveId a = root(c.p1);
-        if (c.p2) {
-            const PrimitiveId b = root(c.p2);
+        for (PrimitiveId q : {c.p2, c.p3}) {
+            if (!q) continue;
+            const PrimitiveId a = root(c.p1), b = root(q);
             if (a != b) parent[a] = b;
         }
     }
@@ -561,7 +692,7 @@ SolveResult solveConnected(std::vector<Primitive>& g, const std::vector<Constrai
         std::vector<double> tmp;
         if (!residuals(g, c, tmp)) continue;
         active.push_back(&c);
-        for (PrimitiveId id : {c.p1, c.p2}) {
+        for (PrimitiveId id : {c.p1, c.p2, c.p3}) {
             if (id == 0 || offset.count(id)) continue;
             for (std::size_t i = 0; i < g.size(); ++i)
                 if (g[i].id == id) {
@@ -579,6 +710,24 @@ SolveResult solveConnected(std::vector<Primitive>& g, const std::vector<Constrai
     std::vector<double> x(n), x0(n);
     for (std::size_t k : primIndex) readVars(g[k], &x[offset[g[k].id]]);
     x0 = x;
+    // A line only used to mirror about stays put if it can: the pieces move
+    // to it, not it to them.
+    std::vector<double> stay(n, opts.stayWeight);
+    {
+        std::set<PrimitiveId> named, mirrors;
+        for (const Constraint* c : active) {
+            if (c->p2) named.insert(c->p1);  // held level or upright is still a mirror line
+            if (c->p2) named.insert(c->p2);
+            if (c->p3) mirrors.insert(c->p3);
+        }
+        for (PrimitiveId id : mirrors) {
+            if (named.count(id)) continue;
+            const std::size_t at = offset[id];
+            for (std::size_t k : primIndex)
+                if (g[k].id == id)
+                    for (int i = 0; i < varCount(g[k]); ++i) stay[at + static_cast<std::size_t>(i)] = 1.0;
+        }
+    }
 
     // Characteristic size, for step sizes and the "stay" weight.
     double scale = 1.0;
@@ -628,7 +777,7 @@ SolveResult solveConnected(std::vector<Primitive>& g, const std::vector<Constrai
             r.push_back(e2);
             maxCons = std::max(maxCons, std::max(std::fabs(e1), std::fabs(e2)));
         }
-        for (std::size_t i = 0; i < n; ++i) r.push_back(opts.stayWeight * (xv[i] - x0[i]));
+        for (std::size_t i = 0; i < n; ++i) r.push_back(stay[i] * (xv[i] - x0[i]));
     };
 
     std::vector<double> r, rTry, J;

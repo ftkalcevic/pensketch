@@ -141,6 +141,7 @@ bool InkController::canStartPairDimension() const {
 
 void InkController::startPairDimension() {
     if (!canStartPairDimension()) return;
+    pickFor_ = PickFor::Dimension;
     pairFirstId_ = selectedPrimitive_;
     pairFirstRef_ = lastHandleId_ == selectedPrimitive_ ? lastHandleRef_ : PointRef::Whole;
     changes_ |= kChangeSelection;
@@ -149,6 +150,7 @@ void InkController::startPairDimension() {
 void InkController::cancelPairDimension() {
     if (!pairFirstId_) return;
     pairFirstId_ = 0;
+    pickFor_ = PickFor::Dimension;
     changes_ |= kChangeSelection;
 }
 
@@ -157,9 +159,19 @@ void InkController::pickSecond(PrimitiveId id, PointRef ref) {
     const Primitive* b = doc_.findPrimitive(id);
     const PrimitiveId firstId = pairFirstId_;
     const PointRef firstRef = pairFirstRef_;
+    const PickFor purpose = pickFor_;
+    if (purpose == PickFor::Axis) {
+        pickAxis(id);
+        return;
+    }
     pairFirstId_ = 0;
+    pickFor_ = PickFor::Dimension;
     changes_ |= kChangeSelection;
     if (!a || !b) return;
+    if (purpose == PickFor::Constrain) {
+        pickConstrainSecond(firstId, firstRef, id, ref);
+        return;
+    }
     const auto kind = pairDimensionKind(*a, firstRef, *b, ref);
     if (!kind) return;
     DimensionRequest r;
@@ -223,6 +235,31 @@ bool InkController::flipDimensionAngle(ConstraintId id) {
         return true;
     }
     return false;
+}
+
+bool InkController::selectedIsConstruction() const {
+    std::vector<PrimitiveId> ids = selectedPieces_;
+    if (selectedPrimitive_) ids.push_back(selectedPrimitive_);
+    if (ids.empty()) return false;
+    for (PrimitiveId id : ids) {
+        const Primitive* p = doc_.findPrimitive(id);
+        if (!p || !p->construction) return false;
+    }
+    return true;
+}
+
+bool InkController::toggleConstructionSelected() {
+    std::vector<PrimitiveId> ids = selectedPieces_;
+    if (selectedPrimitive_) ids.push_back(selectedPrimitive_);
+    if (ids.empty()) return false;
+    const bool to = !selectedIsConstruction();
+    cancel();
+    std::vector<Primitive> g = doc_.geometry();
+    for (auto& p : g)
+        if (std::find(ids.begin(), ids.end(), p.id) != ids.end()) p.construction = to;
+    commitGeometry(to ? "Construction" : "Not construction", std::move(g), doc_.constraints());
+    changes_ |= kChangeSelection;
+    return true;
 }
 
 bool InkController::deleteDimension(ConstraintId id) {

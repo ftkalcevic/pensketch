@@ -41,6 +41,8 @@ public:
     double handlePx = 5.0;                      // radius of a drag handle dot
     Color handleColor{0.15f, 0.35f, 0.85f, 1.f};
     Color fadedInkColor{0.75f, 0.75f, 0.78f, 1.f};
+    Color constructionColor{0.55f, 0.35f, 0.75f, 1.f};      // construction geometry: thin, dashed
+    Color constructionInkColor{0.70f, 0.58f, 0.85f, 1.f};   // ink drawn for construction
     Color selectionColor{0.95f, 0.55f, 0.1f, 1.f};
     Color geometryColor{0.1f, 0.35f, 0.8f, 1.f};
     Color constraintColor{0.45f, 0.45f, 0.5f, 1.f};

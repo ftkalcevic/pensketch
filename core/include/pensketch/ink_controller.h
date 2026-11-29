@@ -78,6 +78,8 @@ public:
     // the pen lifts and joined there (straight on, tangent or corner). The app
     // sets join snapping (cont.snapMm) from millimetres on the glass.
     bool autoJoin = true;
+    // New strokes are construction strokes (their geometry is construction geometry).
+    bool constructionMode = false;
     ContinueOptions cont;
 
     Tool tool() const { return tool_; }
@@ -242,6 +244,38 @@ public:
     bool pickingSecond() const { return pairFirstId_ != 0; }
     void cancelPairDimension();
     DimensionResult setPairDimension(const DimensionRequest& r, double value);
+    // ---- Constraints on purpose ----
+    // With a piece (or one of its points, tapped) selected, startConstrain()
+    // makes the next tap pick the second piece or point (the same line again
+    // for horizontal / vertical). Then a request comes with what can hold
+    // between them; applyConstrain() adds the one chosen (solved, refused if
+    // it can't be met; one undo step). Symmetric then wants the line to
+    // mirror about: the next tap picks it.
+    struct ConstrainChoice {
+        std::string label;
+        ConstraintType type = ConstraintType::Coincident;
+        int variant = 0;  // Tangent between arcs/circles: 1 = one inside the other
+    };
+    struct ConstrainRequest {
+        PrimitiveId a = 0, b = 0;
+        PointRef ra = PointRef::Whole, rb = PointRef::Whole;
+        std::vector<ConstrainChoice> choices;  // empty: nothing fits what was picked
+    };
+    enum class PickFor { Dimension, Constrain, Axis };
+    PickFor pickingFor() const { return pickFor_; }
+    bool canStartConstrain() const;
+    void startConstrain();
+    std::optional<ConstrainRequest> takeConstrainRequest();
+    std::vector<ConstrainChoice> constrainChoices(PrimitiveId a, PointRef ra, PrimitiveId b, PointRef rb) const;
+    DimensionResult applyConstrain(const ConstrainRequest& r, std::size_t choice);
+    // What happened when the mirror line was picked (Invalid: not a line).
+    std::optional<DimensionResult> takeSymmetricResult();
+    // Symmetry of two points or two like pieces (lines end to end, arcs and
+    // circles by centre plus equal radius) about a line.
+    std::vector<Constraint> symmetricConstraints(PrimitiveId a, PointRef ra, PrimitiveId b, PointRef rb,
+                                                 PrimitiveId axis) const;
+    // Adds constraints and solves; refused (nothing changes) if they can't all hold.
+    DimensionResult applyConstraints(std::vector<Constraint> add, const char* name);
     bool cycleDimensionAxis(ConstraintId id);  // between two points: straight, horizontal, vertical
     bool flipDimensionAngle(ConstraintId id);  // an angle: the other one (180 minus)
     bool canDimensionSelected() const;
@@ -249,6 +283,11 @@ public:
     std::optional<DimensionRequest> takeDimensionRequest();
     DimensionResult setDimension(PrimitiveId piece, double value);
     ConstraintId selectedDimension() const { return selectedDimension_; }
+    // Construction geometry: the selected piece(s) become construction pieces,
+    // or back. One undo step. False if nothing is selected.
+    bool toggleConstructionSelected();
+    // True if the selected piece (or every lassoed piece) is construction.
+    bool selectedIsConstruction() const;
     bool deleteDimension(ConstraintId id);
     bool toggleDimensionDriven(ConstraintId id);
 
@@ -271,6 +310,12 @@ public:
     // they hold. One undo step. Returns how many were added.
     int acceptSuggestions();
     void dismissSuggestions();
+    // Suggests constraints for what changed: the selected piece(s), else the
+    // pieces the last drag moved, else everything. Returns how many.
+    int suggestNow();
+    int suggestFor(const std::vector<PrimitiveId>& focus);
+    // After a drag, suggest constraints for the pieces it moved.
+    bool suggestAfterEdits = true;
     // Result of the last constraint solve (after acceptSuggestions).
     const SolveResult& lastSolve() const { return lastSolve_; }
 
@@ -368,6 +413,14 @@ private:
     PrimitiveId lastHandleId_ = 0;           // the last handle tapped (a point to dimension from)
     PointRef lastHandleRef_ = PointRef::Whole;
     void pickSecond(PrimitiveId id, PointRef ref);
+    void pickConstrainSecond(PrimitiveId firstId, PointRef firstRef, PrimitiveId id, PointRef ref);
+    void pickAxis(PrimitiveId id);
+    PickFor pickFor_ = PickFor::Dimension;
+    std::vector<PrimitiveId> lastChanged_;  // the pieces the last drag moved
+    std::optional<ConstrainRequest> constrainRequest_;
+    std::optional<DimensionResult> symmetricResult_;
+    PrimitiveId symA_ = 0, symB_ = 0;
+    PointRef symRa_ = PointRef::Whole, symRb_ = PointRef::Whole;
     DimensionResult applyDimension(Constraint proto, double value);
     TextId dragText_ = 0;
     Vec2 dragTextGrab_;

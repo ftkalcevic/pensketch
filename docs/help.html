@@ -68,6 +68,8 @@
   <a href="#bars">The floating bars</a>
   <a href="#splines">Splines</a>
   <a href="#snapping">Snapping</a>
+  <a href="#constraints">Constraints</a>
+  <a href="#construction">Construction lines</a>
   <a href="#dimensions">Dimensions</a>
   <a href="#text">Text and labels</a>
   <a href="#views">Views and the readout</a>
@@ -130,6 +132,7 @@
   <tr><td class="btn" data-button="Select">Select</td><td>Lasso strokes or pieces; tap a piece, a stroke or a text to select it; drag the dots (handles) to <a href="#editing">edit</a>; tap a constraint label to delete it.</td><td class="key"><kbd>S</kbd></td></tr>
   <tr><td class="btn" data-button="Erase">Erase</td><td>The pen tip, a finger or the mouse erases (for pens with no eraser end).</td><td class="key"><kbd>E</kbd></td></tr>
   <tr><td class="btn" data-button="Text">Text</td><td>The pen writes text, read after a pause; a tap on an empty spot opens a box to type in. See <a href="#text">Text</a>.</td><td class="key"><kbd>T</kbd></td></tr>
+  <tr><td class="btn" data-button="Construction">Construction</td><td>On: what you draw is construction geometry (thin, dashed, purple): guides such as a centre line to make things symmetric about. See <a href="#construction">Construction lines</a>.</td><td class="key"></td></tr>
   <tr><td class="btn" data-button="Select all">Select all</td><td>Selects every stroke (for example to clean them all up again).</td><td class="key"><kbd>Ctrl</kbd>+<kbd>A</kbd></td></tr>
 </table>
 
@@ -140,6 +143,8 @@
   <tr><td class="btn" data-button="Accept">Accept</td><td>Adds the suggestions that are switched on (green) and adjusts the geometry so they hold. Also picks the best guess for writing in the Text tool.</td><td class="key"><kbd>Enter</kbd></td></tr>
   <tr><td class="btn" data-button="Reject">Reject</td><td>Drops all the suggestions.</td><td class="key"><kbd>Esc</kbd></td></tr>
   <tr><td class="btn" data-button="Dimension">Dimension</td><td>Gives the selected line a length, or the selected arc or circle a radius. See <a href="#dimensions">Dimensions</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>D</kbd></td></tr>
+  <tr><td class="btn" data-button="Constrain">Constrain</td><td>From the selected piece (or the end, middle or centre you tapped on it) to a second one you tap next, then pick what holds: tangent, parallel, perpendicular, equal, symmetric, coincident, concentric; the same line twice for horizontal or vertical. See <a href="#constraints">Constraints</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>K</kbd></td></tr>
+  <tr><td class="btn" data-button="Suggest">Suggest</td><td>Suggests constraints for what changed: the selected piece(s), else what the last drag moved, else everything. Tap labels to switch them, then Accept or Reject.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>G</kbd></td></tr>
 </table>
 
 <h3 id="ribbon-view">View</h3>
@@ -159,7 +164,8 @@
 <table>
   <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
   <tr><td class="btn" data-button="Auto join">Auto join</td><td>On: a stroke started or ended on a line or arc end is fitted when the pen lifts and joined there. See <a href="#autojoin">Auto join</a>.</td><td class="key"></td></tr>
-  <tr><td class="btn" data-button="Snap">Snap</td><td>On: dragged points snap to ends, centres, middles, alignments and curves. See <a href="#snapping">Snapping</a>.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Snap">Snap</td><td>On: dragged points snap to ends, centres, middles, alignments and curves, and dragged pieces to being level, parallel, square, tangent or the same size as another. See <a href="#snapping">Snapping</a>.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Auto suggest">Auto suggest</td><td>On: after a drag, constraints that nearly hold for the pieces it moved are suggested (labels to switch, then Accept or Reject).</td><td class="key"></td></tr>
   <tr><td class="btn" data-button="Fingers draw">Fingers draw</td><td>On: a finger draws like the pen when the pen is away (otherwise fingers pan and zoom).</td><td class="key"></td></tr>
   <tr><td class="btn" data-button="Readout">Readout</td><td>Shows or hides the readout in the corner: pen state, pressure, rates, counts, screen size and hints.</td><td class="key"><kbd>F2</kbd></td></tr>
   <tr><td class="btn" data-button="Screen size">Screen size</td><td>Tells PenSketch how big this screen is, so sizes on the glass are right. See <a href="#screen">Screen size</a>.</td><td class="key"></td></tr>
@@ -248,6 +254,8 @@
   <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
   <tr><td class="btn" data-bar="To ...">To Arc / To Spline / To None / To Line / To Circle</td><td>Steps the piece to the shape named on the button (the next in the cycle). See <a href="#splines">the shape cycle</a>. Same as tapping the selected piece again.</td><td class="key"><kbd>L</kbd></td></tr>
   <tr><td class="btn" data-bar="Dimension">Dimension</td><td>A length for a line, a radius for an arc or circle: opens the number pad. Not for splines.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>D</kbd></td></tr>
+  <tr><td class="btn" data-bar="Constrain">Constrain</td><td>A constraint from this piece (or the point you tapped on it) to the next one you tap: a list shows what fits. See <a href="#constraints">Constraints</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>K</kbd></td></tr>
+  <tr><td class="btn" data-bar="Construction">Construction</td><td>Makes the piece construction geometry (thin, dashed, purple), or back. Highlighted when it is.</td><td class="key"></td></tr>
   <tr><td class="btn" data-bar="Dim to">Dim to</td><td>A dimension from this piece (or the end, middle or centre you last tapped on it) to another: tap the second piece or point next. See <a href="#dimensions-between">Dimensions between pieces</a>. While picking, the bar has only <b>Cancel</b> (or press <kbd>Esc</kbd>, or tap an empty spot).</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd></td></tr>
   <tr><td class="btn" data-bar="Merge">Merge</td><td>Joins it with the neighbour it meets end to end when they are one line (collinear) or one circle (arcs), or two splines that run into each other. Greyed when there is no such neighbour.</td><td class="key"><kbd>M</kbd></td></tr>
   <tr><td class="btn" data-bar="Free">Free</td><td>Removes the piece's constraints (horizontal, parallel, tangent...) but keeps its joins, so it can be dragged to any angle.</td><td class="key"></td></tr>
@@ -275,6 +283,7 @@
 <table>
   <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
   <tr><td class="btn" data-bar="One spline">One spline</td><td>Turns a chain of joined pieces into one spline, still joined (and tangent where it was) at its two ends; closed if the chain was.</td><td class="key"><kbd>P</kbd></td></tr>
+  <tr><td class="btn">Construction</td><td>Makes them all construction geometry, or back.</td><td class="key"></td></tr>
 </table>
 
 <h3 id="bar-strokes">Strokes lassoed</h3>
@@ -333,6 +342,42 @@
   <li><b>A point on a line or curve</b>.</li>
 </ol>
 <p>A marker shows what it found: a ring on an end, a ring with a dot on a centre, a triangle on a middle, guides when lining up, a cross on a curve. Letting go on a point joins it there in the same undo step: point on point is coincident, a circle centre on another centre is concentric. To drag without snapping, turn off <b>Snap</b> (Options).</p>
+<p>When there is no point to land on, the dragged piece snaps to a relation with another piece, and letting go adds it as a constraint (same undo step). Labels show what will hold, on both pieces, with the other line dashed:</p>
+<ul>
+  <li><b>A line's end</b>: the line <b>level</b> or <b>upright</b>; <b>parallel</b> or <b>square</b> to another line (and the same length as one, if it nearly is); <b>tangent</b>: just touching an arc or circle; or only the <b>same length</b> as another line. A line already held level, parallel and so on doesn't snap to another direction.</li>
+  <li><b>An arc's or circle's centre</b> (its size kept): <b>touching</b> a line, or another arc or circle outside or inside.</li>
+  <li><b>An arc's or circle's rim</b> (its size): touching a line or another one, or the <b>same radius</b> as another.</li>
+</ul>
+
+<h2 id="constraints">Constraints</h2>
+<p>Constraints are what keep a sketch the shape you meant as you change it. They come from Clean up's suggestions, from snapping while dragging (above), from <b>Suggest</b>, and from <b>Constrain</b>, which applies one on purpose:</p>
+<ol>
+  <li>Select a piece (Select tool, tap it), or tap one of its points (an end, the middle triangle, a centre) to start from that point.</li>
+  <li>Tap <b>Constrain</b> on its bar or the ribbon (<kbd>Ctrl</kbd>+<kbd>K</kbd>), then tap the second piece or point. <kbd>Esc</kbd> or <b>Cancel</b> stops.</li>
+  <li>A list shows what can hold between them; pick one. The geometry moves to fit (circles move rather than change size where they can). If it can't be met with the other constraints, nothing changes and the readout says so. Undo takes it back in one step.</li>
+</ol>
+<table>
+  <tr><th>Picked</th><th>Choices</th></tr>
+  <tr><td>Two lines</td><td>Parallel, Perpendicular, Equal length, Symmetric about a line</td></tr>
+  <tr><td>A line and an arc or circle</td><td>Tangent (the line touches it)</td></tr>
+  <tr><td>Two arcs or circles</td><td>Tangent (outside), Tangent (inside), Concentric, Equal radius, Symmetric about a line</td></tr>
+  <tr><td>Two points</td><td>Coincident (or Concentric for two centres), Symmetric about a line</td></tr>
+  <tr><td>The same line twice</td><td>Horizontal, Vertical</td></tr>
+</table>
+<figure>
+  <img src="images/help-constraints.png" alt="A circle tangent to a horizontal line, two small circles symmetric about a dashed construction line with equal radii, and a line dragged parallel to and the same length as another">
+  <figcaption>The big circle made tangent to the line (T); the small circles symmetric about the dashed construction line (&#x21D4;, =R); the right-hand line dragged until it snapped parallel to the left one and the same length (&#x2016;, =).</figcaption>
+</figure>
+<p><b>Symmetric</b> then asks for the line to mirror about: tap it (usually a <a href="#construction">construction line</a>). Two points mirror each other; two lines mirror end to end (whichever way round is nearer); two arcs or circles mirror centre to centre and take the same radius. The mirror line stays where it is and the pieces move to it. Its label is &#x21D4;.</p>
+<p><b>Suggest</b> (and <b>Auto suggest</b> after a drag) looks for constraints that nearly hold on what changed: level and upright lines, square corners, parallel and equal sides, a line or circle touching a circle, and points mirrored about a construction line. They show as labels to switch on and off, with a preview; Accept adds them.</p>
+<p>With <b>Labels</b> on, tap a constraint's label (Select tool) to delete it.</p>
+
+<h2 id="construction">Construction lines</h2>
+<p>Construction geometry is for guides, not the part: a centre line, a line to mirror about, a circle that sets where holes go. It is drawn thin, dashed and purple, and its ink is lighter purple. It can be constrained, dimensioned and snapped to like anything else, and it won't be part of the outline when the sketch goes to Alibre Design.</p>
+<ul>
+  <li>Turn on <b>Construction</b> (Tools) and draw: those strokes clean up (and auto join) into construction pieces. Turn it off to draw the part again.</li>
+  <li>Or select a piece and tap <b>Construction</b> on its bar to switch it either way (lasso several to switch them all).</li>
+</ul>
 
 <h2 id="dimensions">Dimensions</h2>
 <p>Select a piece (Select tool, tap it) and tap <b>Dimension</b> on its bar (or the ribbon's Sketch group, or <kbd>Ctrl</kbd>+<kbd>D</kbd>). A line gets its <b>length</b>; an arc or circle its <b>radius</b>.</p>
@@ -397,9 +442,9 @@
   <tr><th>Menu</th><th>Items</th></tr>
   <tr><td class="btn">File</td><td>New <kbd>Ctrl</kbd>+<kbd>N</kbd>, Open <kbd>Ctrl</kbd>+<kbd>O</kbd>, Save <kbd>Ctrl</kbd>+<kbd>S</kbd>, Save As <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, Exit</td></tr>
   <tr><td class="btn">Edit</td><td>Undo <kbd>Ctrl</kbd>+<kbd>Z</kbd>, Redo <kbd>Ctrl</kbd>+<kbd>Y</kbd> (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>), Clear all <kbd>Ctrl</kbd>+<kbd>Del</kbd></td></tr>
-  <tr><td class="btn">Sketch</td><td>Draw <kbd>D</kbd>, Select <kbd>S</kbd>, Erase <kbd>E</kbd>, Text <kbd>T</kbd>, Selected strokes: to text, Text style (Font, Size, Bigger <kbd>Ctrl</kbd>+<kbd>]</kbd>, Smaller <kbd>Ctrl</kbd>+<kbd>[</kbd>, Bold <kbd>Ctrl</kbd>+<kbd>B</kbd>, Italic <kbd>Ctrl</kbd>+<kbd>I</kbd>), Select all <kbd>Ctrl</kbd>+<kbd>A</kbd>, Clean up <kbd>C</kbd>, Accept suggestions <kbd>Enter</kbd>, Reject all <kbd>Esc</kbd>; Selected piece: next shape <kbd>L</kbd>, make it (Line or circle, Arc, Spline, None), Selected pieces: join into one spline <kbd>P</kbd>, Spline: add a control point, Spline: delete the picked control point <kbd>Del</kbd>, Selected piece: merge with neighbour <kbd>M</kbd>, remove constraints, delete <kbd>Del</kbd></td></tr>
+  <tr><td class="btn">Sketch</td><td>Draw <kbd>D</kbd>, Select <kbd>S</kbd>, Erase <kbd>E</kbd>, Text <kbd>T</kbd>, Selected strokes: to text, Text style (Font, Size, Bigger <kbd>Ctrl</kbd>+<kbd>]</kbd>, Smaller <kbd>Ctrl</kbd>+<kbd>[</kbd>, Bold <kbd>Ctrl</kbd>+<kbd>B</kbd>, Italic <kbd>Ctrl</kbd>+<kbd>I</kbd>), Select all <kbd>Ctrl</kbd>+<kbd>A</kbd>, Clean up <kbd>C</kbd>, Accept suggestions <kbd>Enter</kbd>, Reject all <kbd>Esc</kbd>; Selected piece: next shape <kbd>L</kbd>, make it (Line or circle, Arc, Spline, None), Selected pieces: join into one spline <kbd>P</kbd>, Spline: add a control point, Spline: delete the picked control point <kbd>Del</kbd>, Selected piece: merge with neighbour <kbd>M</kbd>, remove constraints, delete <kbd>Del</kbd>, Dimension <kbd>Ctrl</kbd>+<kbd>D</kbd>, Dimension to <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, Constrain <kbd>Ctrl</kbd>+<kbd>K</kbd>, Suggest <kbd>Ctrl</kbd>+<kbd>G</kbd>, Selected piece: construction or not, Draw construction lines</td></tr>
   <tr><td class="btn">View</td><td>Pen readout <kbd>F2</kbd>, Zoom in <kbd>Ctrl</kbd>+<kbd>=</kbd>, Zoom out <kbd>Ctrl</kbd>+<kbd>-</kbd>, Reset zoom <kbd>Ctrl</kbd>+<kbd>0</kbd>, Thinner pen <kbd>[</kbd>, Thicker pen <kbd>]</kbd>, Fingers draw, Show ink only, Show ink and geometry, Show geometry, Next view <kbd>V</kbd>, Show constraints <kbd>K</kbd></td></tr>
-  <tr><td class="btn">Options</td><td>Auto join, Snap while dragging, Screen size, Screen info, Handwriting test</td></tr>
+  <tr><td class="btn">Options</td><td>Auto join, Snap while dragging, Suggest constraints after a drag, Screen size, Screen info, Handwriting test</td></tr>
   <tr><td class="btn">Help</td><td>User guide <kbd>F1</kbd>, About PenSketch</td></tr>
 </table>
 <p><kbd>Esc</kbd> also cancels writing in progress, then drops suggestions, then deselects, then goes back to the Draw tool.</p>

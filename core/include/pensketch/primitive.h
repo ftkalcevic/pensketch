@@ -35,7 +35,7 @@ struct Primitive {
     // Other strokes it now also stands for (after merging pieces drawn in
     // different strokes). Erasing any of them erases this primitive.
     std::vector<StrokeId> alsoFrom;
-    bool construction = false;  // reserved for step 4
+    bool construction = false;  // construction geometry: a guide (a mirror line, a centre line), not part of the part
     // Spline only: control points (open: the curve starts at the first and
     // ends at the last, which a and b repeat), and whether it is closed.
     std::vector<Vec2> ctrl;

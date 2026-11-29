@@ -17,7 +17,8 @@ enum class ConstraintType : std::uint8_t {
     Vertical,       // line p1
     Parallel,       // lines p1, p2
     Perpendicular,  // lines p1, p2
-    Tangent,        // p1, p2 meet smoothly at points r1, r2 (or line touches circle)
+    Tangent,        // p1, p2 meet smoothly at points r1, r2; or touch: a line (Whole) and an arc or circle
+                    // (Centre), or two arcs/circles (both Centre; axis 1 = one inside the other)
     Concentric,     // arcs/circles p1, p2 share a centre
     EqualLength,    // lines p1, p2
     EqualRadius,    // arcs/circles p1, p2
@@ -26,6 +27,7 @@ enum class ConstraintType : std::uint8_t {
     PairDistance,   // dimension between two pieces, `value` mm: parallel lines apart, a centre from a line,
                     // or two centres apart (arcs and circles count by their centres)
     Angle,          // dimension: lines p1 and p2 meet at `value` degrees
+    Symmetric,      // point r1 of p1 and point r2 of p2 mirror each other about line p3
 };
 
 using ConstraintId = std::uint64_t;
@@ -35,6 +37,7 @@ struct Constraint {
     ConstraintType type = ConstraintType::Coincident;
     PrimitiveId p1 = 0;
     PrimitiveId p2 = 0;  // 0 for single-primitive constraints
+    PrimitiveId p3 = 0;  // Symmetric: the line they mirror about
     PointRef r1 = PointRef::Start;
     PointRef r2 = PointRef::Start;
     // Dimensions only:
@@ -46,11 +49,11 @@ struct Constraint {
     bool supplement = false;  // Angle: the other angle (180 minus the one between the arms)
 
     bool operator==(const Constraint& o) const {
-        return id == o.id && type == o.type && p1 == o.p1 && p2 == o.p2 && r1 == o.r1 && r2 == o.r2 &&
+        return id == o.id && type == o.type && p1 == o.p1 && p2 == o.p2 && p3 == o.p3 && r1 == o.r1 && r2 == o.r2 &&
                value == o.value && driven == o.driven && dimOffset == o.dimOffset && axis == o.axis &&
                supplement == o.supplement;
     }
-    bool involves(PrimitiveId p) const { return p1 == p || (p2 != 0 && p2 == p); }
+    bool involves(PrimitiveId p) const { return p1 == p || (p2 != 0 && p2 == p) || (p3 != 0 && p3 == p); }
 };
 
 const char* constraintName(ConstraintType t);          // "horizontal", ... (file format)

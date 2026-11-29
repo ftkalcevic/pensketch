@@ -877,6 +877,7 @@ StrokeFit fitStroke(const Stroke& stroke, const FitOptions& opts) {
     }
     for (auto& p : pieces) {
         p.prim.source = stroke.id;
+        p.prim.construction = stroke.construction;
         result.primitives.push_back(p.prim);
     }
     return result;

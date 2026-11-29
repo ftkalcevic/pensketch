@@ -1,4 +1,4 @@
-# Sketch file format (version 5)
+# Sketch file format (version 6)
 
 PenSketch saves sketches as UTF-8 JSON. The file is also the hand-off from the
 sketching machine to the Alibre machine, so it is versioned and documented here.
@@ -71,6 +71,20 @@ Version 2 adds two optional arrays. Version 1 files (strokes only) still load.
 
 Constraints that refer to missing geometry are dropped on load. Geometry
 coordinates are rounded to 0.0001 mm.
+
+## More constraints and construction (version 6)
+
+Version 6 adds:
+
+| Field | Meaning |
+|---|---|
+| `strokes[].construction` | Optional, true for a stroke drawn as construction (its geometry is construction geometry) |
+| `geometry[].construction` | Optional, true for construction geometry: guides (centre lines, mirror lines), not part of the outline |
+| `symmetric` constraint | `p1` / `ref1` and `p2` / `ref2` are two points (`start`, `end`, `centre`) that mirror each other about the line `p3`. Two lines made symmetric are two of these (end to end); two arcs or circles are their centres plus `equalRadius` |
+| `p3` | The mirror line of a `symmetric` constraint |
+| `tangent` touching | `ref1` / `ref2` of `whole` (a line) and `centre` (an arc or circle): the line touches the arc's or circle's full circle. Both `centre` on two arcs or circles: they touch; `"inside": true` when one is inside the other (centres the difference of the radii apart, else the sum) |
+
+Older files load unchanged. Readers before version 6 reject these files.
 
 ## Dimensions (version 5)
 

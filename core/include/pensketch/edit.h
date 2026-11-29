@@ -5,6 +5,9 @@
 // them into undo steps.
 #pragma once
 
+#include <array>
+#include <string>
+
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -49,17 +52,42 @@ std::vector<Constraint> shapeConstraints(const std::vector<Constraint>& constrai
 // What a dragged point can snap to, best first: key points (ends, centres,
 // line middles), then lining up horizontally or vertically with a key point
 // (a guide line), then a point on a line or curve.
-enum class SnapKind : std::uint8_t { End, Centre, Midpoint, Align, OnCurve };
+enum class SnapKind : std::uint8_t {
+    End, Centre, Midpoint, Align, OnCurve,
+    // Shape snaps: the dragged piece takes up a relation to another (added as
+    // a constraint when the drag ends).
+    Horizontal, Vertical,     // a line's end: the line level or upright
+    Parallel, Perpendicular,  // a line's end: the line parallel / square to line `id`
+    Tangent,                  // a line touching arc/circle `id`, or an arc/circle touching line or round `id`
+    EqualLength, EqualRadius  // the same length / radius as `id`
+};
 
 struct Snap {
     SnapKind kind = SnapKind::End;
     Vec2 pos;                  // where the point goes
-    PrimitiveId id = 0;        // the piece snapped to (End, Centre, Midpoint, OnCurve)
+    PrimitiveId id = 0;        // the piece snapped to (End, Centre, Midpoint, OnCurve; the other piece of a shape snap)
     PointRef ref = PointRef::Start;  // which of its points (End, Centre, Midpoint)
     // Align: the key points it lines up with (guides run from them to pos).
     std::optional<Vec2> alignX;  // same x (a vertical guide)
     std::optional<Vec2> alignY;  // same y (a horizontal guide)
+    // Shape snaps:
+    int variant = 0;             // Tangent between arcs/circles: 1 = inside
+    SnapKind kind2 = SnapKind::End;  // a second relation at the same time (EqualLength with a direction)
+    PrimitiveId id2 = 0;             // its other piece (0: none)
+    std::vector<std::array<Vec2, 2>> guides;           // dashed guides to draw (document mm)
+    std::vector<std::pair<Vec2, std::string>> marks;   // labels to draw ("=", the tangent sign...)
+    bool isPoint() const { return kind == SnapKind::End || kind == SnapKind::Centre || kind == SnapKind::Midpoint; }
 };
+
+// Shape snaps for a drag: what is being dragged, and the best relation to
+// another piece within radius of the pointer.
+enum class DragWhat : std::uint8_t {
+    LineEnd,      // an end of `self` (a line); `fixed` is its other end
+    RoundCentre,  // the centre of `self` (an arc or circle), radius kept
+    RoundRim      // the radius of `self`, centre `fixed`
+};
+std::optional<Snap> findShapeSnap(const std::vector<Primitive>& geometry, const Primitive& self, DragWhat what,
+                                  Vec2 fixed, Vec2 target, double radius, const std::set<PrimitiveId>& exclude);
 
 // The best snap for a point at p within radius, ignoring the primitives in
 // `exclude` (the dragged piece and the pieces joined to it).
@@ -92,6 +120,9 @@ public:
     // is coincident (a centre on a centre is concentric). Aligning and
     // landing on a curve only position the point.
     std::optional<Constraint> snapConstraint() const;
+    // Everything the last snap means: the join, or the shape relations
+    // (horizontal, parallel, tangent, equal...). Ids are 0.
+    std::vector<Constraint> snapConstraints() const;
 
 private:
     void apply(Vec2 target, int maxIterations);
@@ -177,6 +208,9 @@ bool removeConstraint(std::vector<Constraint>& constraints, ConstraintId id);
 // Where an accepted constraint's label is drawn (document mm): beside its
 // anchor by `offsetMm` in x and y. Coincident constraints have no label.
 Vec2 constraintLabelPos(const std::vector<Primitive>& geometry, const Constraint& c, double offsetMm);
+// Labels that would sit on top of each other (parallel and equal on the same
+// two lines, say) moved along, `spacing` apart, in order.
+std::vector<Vec2> spreadLabels(std::vector<Vec2> positions, double spacing);
 std::optional<ConstraintId> hitConstraintLabel(const std::vector<Primitive>& geometry,
                                                const std::vector<Constraint>& constraints, Vec2 p,
                                                double offsetMm, double radiusMm);

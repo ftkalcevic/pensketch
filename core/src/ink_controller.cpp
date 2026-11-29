@@ -164,6 +164,7 @@ void InkController::begin(const PenEvent& e) {
         mode_ = Mode::Drawing;
         active_ = Stroke{};
         active_.style = style;
+        active_.construction = constructionMode && tool_ == Tool::Draw;
         active_.points.push_back(toPoint(e));
         changes_ |= kChangeActiveStroke;
     }
@@ -303,20 +304,32 @@ void InkController::finish() {
             drag_->finish();
             std::vector<Primitive> g = drag_->geometry();
             std::vector<Constraint> c = doc_.constraints();
-            // Snapped point on point: join it there, in the same undo step.
-            if (auto k = drag_->snapConstraint()) {
+            // Snapped point on point: join it there; snapped to a relation
+            // (parallel, tangent, equal...): hold it. In the same undo step.
+            bool added = false;
+            for (auto k : drag_->snapConstraints()) {
                 bool dup = false;
-                for (const auto& x : c) dup = dup || sameConstraint(x, *k);
-                if (!dup) {
-                    k->id = doc_.newConstraintId();
-                    c.push_back(*k);
-                    solveConstraints(g, shapeConstraints(c, id));
-                }
+                for (const auto& x : c) dup = dup || sameConstraint(x, k);
+                // Horizontal and vertical don't go together on one line.
+                for (const auto& x : c)
+                    dup = dup || ((k.type == ConstraintType::Horizontal || k.type == ConstraintType::Vertical) &&
+                                  (x.type == ConstraintType::Horizontal || x.type == ConstraintType::Vertical) &&
+                                  x.p1 == k.p1);
+                if (dup) continue;
+                k.id = doc_.newConstraintId();
+                c.push_back(k);
+                added = true;
             }
+            if (added) solveConstraints(g, shapeConstraints(c, id));
+            // The pieces that moved: what "Suggest" looks at next.
+            lastChanged_.clear();
+            for (const auto& p : g)
+                if (const auto it = std::find_if(dragBeforeG_.begin(), dragBeforeG_.end(), [&](const Primitive& q) { return q.id == p.id; }); it == dragBeforeG_.end() || !(*it == p)) lastChanged_.push_back(p.id);
             doc_.setGeometry(g, c);
             undo_.pushApplied(std::make_unique<GeometryCommand>("Move", dragBeforeG_, dragBeforeC_,
                                                                 doc_.geometry(), doc_.constraints()));
             changes_ |= kChangeDocument;
+            if (suggestAfterEdits) suggestFor(lastChanged_);
         }
         activeControl_ = drag_->handle().kind == HandleKind::Control ? drag_->handle().index : -1;
         if (!drag_->moved()) {
@@ -349,6 +362,7 @@ bool InkController::autoJoinStroke() {
     std::vector<Constraint> cons = doc_.constraints();
     auto c = continueStroke(geom, active_, [this] { return doc_.newPrimitiveId(); }, cont, fit);
     if (!c) return false;
+    for (auto& p : c->primitives) p.construction = active_.construction;
     // The stroke first (it gets its id), then the geometry: one undo step.
     auto add = std::make_unique<AddStrokeCommand>(std::move(active_));
     add->apply(doc_);
@@ -574,7 +588,8 @@ void InkController::barrelBegin(const PenEvent& e) {
 
 bool InkController::somethingSelected() const {
     return !selection_.empty() || selectedPrimitive_ || !selectedPieces_.empty() || selectedText_ ||
-           !lassoTexts_.empty() || selectedDimension_ || pairFirstId_ || dimensionRequest_ || editRequest_;
+           !lassoTexts_.empty() || selectedDimension_ || pairFirstId_ || dimensionRequest_ || editRequest_ ||
+           constrainRequest_;
 }
 
 bool InkController::onSomething(Vec2 p) const {
@@ -866,7 +881,8 @@ void InkController::dropStaleState() {
     suggestions_.erase(std::remove_if(suggestions_.begin(), suggestions_.end(),
                                       [&](const Suggestion& s) {
                                           return !doc_.findPrimitive(s.constraint.p1) ||
-                                                 (s.constraint.p2 && !doc_.findPrimitive(s.constraint.p2));
+                                                 (s.constraint.p2 && !doc_.findPrimitive(s.constraint.p2)) ||
+                                                 (s.constraint.p3 && !doc_.findPrimitive(s.constraint.p3));
                                       }),
                        suggestions_.end());
     if (suggestions_.size() != sBefore) changes_ |= kChangeSuggestions;
@@ -1029,6 +1045,27 @@ int InkController::acceptSuggestions() {
     return added;
 }
 
+int InkController::suggestFor(const std::vector<PrimitiveId>& focus) {
+    suggestions_.clear();
+    changes_ |= kChangeSuggestions;
+    if (focus.empty()) return 0;
+    for (const auto& c : inferConstraints(doc_.geometry(), doc_.constraints(), focus, infer)) {
+        if (c.type == ConstraintType::Coincident) continue;  // joins come from snapping and clean up
+        suggestions_.push_back({c, true});
+    }
+    return static_cast<int>(suggestions_.size());
+}
+
+int InkController::suggestNow() {
+    cancel();
+    std::vector<PrimitiveId> focus = selectedPieces_;
+    if (selectedPrimitive_) focus.push_back(selectedPrimitive_);
+    if (focus.empty()) focus = lastChanged_;
+    if (focus.empty())
+        for (const auto& p : doc_.geometry()) focus.push_back(p.id);
+    return suggestFor(focus);
+}
+
 void InkController::dismissSuggestions() {
     if (suggestions_.empty()) return;
     suggestions_.clear();
@@ -1052,6 +1089,7 @@ const InkController::Preview& InkController::preview() const {
         cons.push_back(s.constraint);
         touched.insert(s.constraint.p1);
         if (s.constraint.p2) touched.insert(s.constraint.p2);
+        if (s.constraint.p3) touched.insert(s.constraint.p3);
     }
     if (touched.empty()) return preview_;
     std::vector<Primitive> geom = doc_.geometry();

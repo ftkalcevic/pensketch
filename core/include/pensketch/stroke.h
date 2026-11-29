@@ -51,11 +51,12 @@ struct Stroke {
     StrokeId id = 0;  // 0 = not yet assigned; Document::add assigns one
     StrokeStyle style;
     std::vector<StrokePoint> points;
+    bool construction = false;  // drawn for construction: its geometry is construction geometry
 
     Rect bounds() const;  // of the centre line (not including width)
 
     bool operator==(const Stroke& o) const {
-        return id == o.id && style == o.style && points == o.points;
+        return id == o.id && style == o.style && points == o.points && construction == o.construction;
     }
 };
 

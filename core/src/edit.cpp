@@ -33,7 +33,9 @@ Primitive reshaped(const Primitive& who, Primitive shape) {
     return shape;
 }
 
-bool usesPoints(ConstraintType t) { return t == ConstraintType::Coincident || t == ConstraintType::Tangent; }
+bool usesPoints(ConstraintType t) {
+    return t == ConstraintType::Coincident || t == ConstraintType::Tangent || t == ConstraintType::Symmetric;
+}
 
 PointRef other(PointRef r) { return r == PointRef::Start ? PointRef::End : PointRef::Start; }
 
@@ -118,11 +120,13 @@ std::vector<Constraint> shapeConstraints(const std::vector<Constraint>& constrai
     while (grew) {
         grew = false;
         for (const auto& c : constraints) {
-            const bool in1 = shape.count(c.p1) != 0, in2 = c.p2 && shape.count(c.p2) != 0;
-            if (in1 != in2 && c.p2) {
-                shape.insert(in1 ? c.p2 : c.p1);
-                grew = true;
-            }
+            const bool any = shape.count(c.p1) || (c.p2 && shape.count(c.p2)) || (c.p3 && shape.count(c.p3));
+            if (!any) continue;
+            for (PrimitiveId q : {c.p1, c.p2, c.p3})
+                if (q && !shape.count(q)) {
+                    shape.insert(q);
+                    grew = true;
+                }
         }
     }
     std::vector<Constraint> out;
@@ -212,6 +216,199 @@ std::optional<Snap> findSnap(const std::vector<Primitive>& geometry, Vec2 p, dou
     return on;
 }
 
+namespace {
+
+Vec2 rotated(Vec2 v, double a) { return {v.x * std::cos(a) - v.y * std::sin(a), v.x * std::sin(a) + v.y * std::cos(a)}; }
+
+Vec2 middleOf(const Primitive& p) {
+    return p.kind == PrimitiveKind::Circle ? p.centre + Vec2{p.radius, 0} : pointAt(p, 0.5);
+}
+
+}  // namespace
+
+std::optional<Snap> findShapeSnap(const std::vector<Primitive>& g, const Primitive& self, DragWhat what, Vec2 fixed,
+                                  Vec2 target, double radius, const std::set<PrimitiveId>& exclude) {
+    if (!(radius > 0)) return std::nullopt;
+    std::optional<Snap> best;
+    double bestD = radius;
+    auto offer = [&](Snap s, double d) {
+        if (d < bestD) {
+            bestD = d;
+            best = std::move(s);
+        }
+    };
+    const char* tangentSign = constraintSymbol(ConstraintType::Tangent);
+    if (what == DragWhat::LineEnd) {
+        const Vec2 v = target - fixed;
+        const double len = length(v);
+        // Tangent: the line from its other end just touching an arc or circle.
+        for (const auto& q : g) {
+            if (q.id == self.id || exclude.count(q.id) || !q.isRound()) continue;
+            const double dc = distance(fixed, q.centre);
+            if (dc <= q.radius + 1e-6) continue;
+            const double a = std::acos(std::clamp(q.radius / dc, -1.0, 1.0));
+            const Vec2 w = normalized(fixed - q.centre);
+            for (double sgn : {1.0, -1.0}) {
+                const Vec2 t = q.centre + rotated(w, sgn * a) * q.radius;
+                Snap s;
+                s.kind = SnapKind::Tangent;
+                s.pos = t;
+                s.id = q.id;
+                s.marks.push_back({t, tangentSign});
+                offer(s, distance(t, target) - 0.2 * radius);  // touching beats lining up
+            }
+        }
+        if (len > 2.0 * radius) {
+            // A direction: level, upright, or parallel / square to another line.
+            struct Dir {
+                Vec2 u;
+                SnapKind kind;
+                const Primitive* ref;
+            };
+            std::vector<Dir> dirs{{{1, 0}, SnapKind::Horizontal, nullptr}, {{0, 1}, SnapKind::Vertical, nullptr}};
+            for (const auto& q : g) {
+                if (q.id == self.id || q.kind != PrimitiveKind::Line || length(q) < 1e-6) continue;
+                const Vec2 u = normalized(q.b - q.a);
+                dirs.push_back({u, SnapKind::Parallel, &q});
+                dirs.push_back({perp(u), SnapKind::Perpendicular, &q});
+            }
+            for (const Dir& dr : dirs) {
+                const double along = dot(v, dr.u);
+                const Vec2 p = fixed + dr.u * along;
+                const double lateral = distance(p, target);
+                if (lateral > 0.7 * radius) continue;
+                Snap s;
+                s.kind = dr.kind;
+                s.pos = p;
+                s.id = dr.ref ? dr.ref->id : 0;
+                if (dr.ref) {
+                    const char* sym = constraintSymbol(dr.kind == SnapKind::Parallel ? ConstraintType::Parallel
+                                                                                       : ConstraintType::Perpendicular);
+                    s.guides.push_back({dr.ref->a, dr.ref->b});
+                    s.marks.push_back({(dr.ref->a + dr.ref->b) * 0.5, sym});
+                    s.marks.push_back({(fixed + p) * 0.5, sym});
+                } else {
+                    s.marks.push_back({(fixed + p) * 0.5,
+                                       constraintSymbol(dr.kind == SnapKind::Horizontal ? ConstraintType::Horizontal
+                                                                                        : ConstraintType::Vertical)});
+                }
+                // The same length as another line too, if it nearly is.
+                for (const auto& q : g) {
+                    if (q.id == self.id || q.kind != PrimitiveKind::Line) continue;
+                    const Vec2 p2 = fixed + dr.u * (along >= 0 ? length(q) : -length(q));
+                    if (distance(p2, p) < 0.5 * radius && distance(p2, target) < radius) {
+                        s.pos = p2;
+                        s.kind2 = SnapKind::EqualLength;
+                        s.id2 = q.id;
+                        s.marks.push_back({middleOf(q), "="});
+                        s.marks.push_back({(fixed + p2) * 0.5 + perp(dr.u) * (radius * 0.6), "="});
+                        break;
+                    }
+                }
+                offer(s, distance(s.pos, target) - (s.id2 ? 0.3 * radius : 0.0));  // both at once first
+            }
+        }
+        // Only the same length as another line.
+        if (len > 1e-6)
+            for (const auto& q : g) {
+                if (q.id == self.id || q.kind != PrimitiveKind::Line) continue;
+                const Vec2 p = fixed + normalized(v) * length(q);
+                const double d = distance(p, target);
+                if (d > 0.5 * radius) continue;
+                Snap s;
+                s.kind = SnapKind::EqualLength;
+                s.pos = p;
+                s.id = q.id;
+                s.marks.push_back({middleOf(q), "="});
+                s.marks.push_back({(fixed + p) * 0.5, "="});
+                offer(s, d + 0.1 * radius);  // a direction first when as near
+            }
+        return best;
+    }
+    if (what == DragWhat::RoundCentre) {
+        // Moving an arc or circle (radius kept) so it touches a line or another one.
+        const double r = self.radius;
+        for (const auto& q : g) {
+            if (q.id == self.id || exclude.count(q.id)) continue;
+            if (q.kind == PrimitiveKind::Line && length(q) > 1e-6) {
+                const Vec2 u = normalized(q.b - q.a);
+                const Vec2 foot = q.a + u * dot(target - q.a, u);
+                const Vec2 side = distance(target, foot) > 1e-9 ? normalized(target - foot) : perp(u);
+                const Vec2 p = foot + side * r;
+                Snap s;
+                s.kind = SnapKind::Tangent;
+                s.pos = p;
+                s.id = q.id;
+                s.guides.push_back({q.a, q.b});
+                s.marks.push_back({foot, tangentSign});
+                offer(s, distance(p, target));
+            } else if (q.isRound()) {
+                const double dc = distance(target, q.centre);
+                if (dc < 1e-9) continue;
+                const Vec2 w = normalized(target - q.centre);
+                const double wants[2] = {q.radius + r, std::fabs(q.radius - r)};
+                for (int var = 0; var < 2; ++var) {
+                    if (wants[var] < 1e-6) continue;
+                    const Vec2 p = q.centre + w * wants[var];
+                    Snap s;
+                    s.kind = SnapKind::Tangent;
+                    s.pos = p;
+                    s.id = q.id;
+                    s.variant = var;
+                    s.marks.push_back({q.centre + w * q.radius, tangentSign});
+                    offer(s, distance(p, target));
+                }
+            }
+        }
+        return best;
+    }
+    // RoundRim: the radius grows or shrinks to touch, or to equal another's.
+    const Vec2 c = fixed;
+    const double rr = distance(target, c);
+    const Vec2 w = rr > 1e-9 ? normalized(target - c) : Vec2{1, 0};
+    for (const auto& q : g) {
+        if (q.id == self.id) continue;
+        if (q.isRound()) {
+            Snap s;
+            s.kind = SnapKind::EqualRadius;
+            s.pos = c + w * q.radius;
+            s.id = q.id;
+            s.marks.push_back({middleOf(q), "=R"});
+            s.marks.push_back({s.pos, "=R"});
+            offer(s, std::fabs(rr - q.radius) + 0.05 * radius);
+        }
+        if (exclude.count(q.id)) continue;
+        if (q.kind == PrimitiveKind::Line && length(q) > 1e-6) {
+            const Vec2 u = normalized(q.b - q.a);
+            const Vec2 foot = q.a + u * dot(c - q.a, u);
+            const double want = distance(c, foot);
+            if (want < 1e-6) continue;
+            Snap s;
+            s.kind = SnapKind::Tangent;
+            s.pos = c + w * want;
+            s.id = q.id;
+            s.guides.push_back({q.a, q.b});
+            s.marks.push_back({foot, tangentSign});
+            offer(s, std::fabs(rr - want));
+        } else if (q.isRound()) {
+            const double dc = distance(c, q.centre);
+            const Vec2 toward = dc > 1e-9 ? normalized(q.centre - c) : w;
+            const double wants[3] = {dc - q.radius, q.radius - dc, dc + q.radius};  // outside; inside it; around it
+            for (int k = 0; k < 3; ++k) {
+                if (wants[k] < 1e-6) continue;
+                Snap s;
+                s.kind = SnapKind::Tangent;
+                s.pos = c + w * wants[k];
+                s.id = q.id;
+                s.variant = k == 0 ? 0 : 1;
+                s.marks.push_back({c + toward * (k == 1 ? -wants[k] : wants[k]), tangentSign});
+                offer(s, std::fabs(rr - wants[k]));
+            }
+        }
+    }
+    return best;
+}
+
 DragSession::DragSession(std::vector<Primitive> geometry, const std::vector<Constraint>& constraints, Handle handle,
                          Vec2 grab)
     : g_(std::move(geometry)), shape_(shapeConstraints(constraints, handle.id)), h_(handle),
@@ -233,12 +430,34 @@ Vec2 DragSession::snapped(Vec2 target) {
         case HandleKind::Start:
         case HandleKind::End:
         case HandleKind::Centre:
-        case HandleKind::Control:
+        case HandleKind::Control: {
             snap_ = findSnap(g_, target, snapRadius_, exclude_);
             snapRef_ = h_.kind == HandleKind::Start ? PointRef::Start
                        : h_.kind == HandleKind::End ? PointRef::End
                                                     : PointRef::Centre;
+            if (!snap_ || !snap_->isPoint()) {
+                // No point to land on: a relation to another piece, if one is near.
+                std::optional<Snap> sh;
+                if ((h_.kind == HandleKind::Start || h_.kind == HandleKind::End) && d->kind == PrimitiveKind::Line)
+                    sh = findShapeSnap(g_, *d, DragWhat::LineEnd, h_.kind == HandleKind::Start ? d->b : d->a, target,
+                                       snapRadius_, exclude_);
+                else if (h_.kind == HandleKind::Centre && d->isRound())
+                    sh = findShapeSnap(g_, *d, DragWhat::RoundCentre, {}, target, snapRadius_, exclude_);
+                // A line already held level, upright, parallel or square doesn't
+                // snap to another direction.
+                if (sh && sh->kind != SnapKind::Tangent && sh->kind != SnapKind::EqualLength) {
+                    for (const auto& c : shape_)
+                        if (c.involves(h_.id) &&
+                            (c.type == ConstraintType::Horizontal || c.type == ConstraintType::Vertical ||
+                             c.type == ConstraintType::Parallel || c.type == ConstraintType::Perpendicular)) {
+                            sh.reset();
+                            break;
+                        }
+                }
+                if (sh) snap_ = sh;
+            }
             return snap_ ? snap_->pos : target;
+        }
         case HandleKind::Middle: {
             if (d->kind != PrimitiveKind::Line) return target;
             // Moving the whole line: whichever end (or its middle) snaps nearest.
@@ -263,9 +482,49 @@ Vec2 DragSession::snapped(Vec2 target) {
             return target + shift;
         }
         case HandleKind::Rim:
-            return target;
+            if (d->isRound()) snap_ = findShapeSnap(g_, *d, DragWhat::RoundRim, d->centre, target, snapRadius_, exclude_);
+            return snap_ ? snap_->pos : target;
     }
     return target;
+}
+
+std::vector<Constraint> DragSession::snapConstraints() const {
+    std::vector<Constraint> out;
+    if (!snap_) return out;
+    if (snap_->isPoint()) {
+        if (auto c = snapConstraint()) out.push_back(*c);
+        return out;
+    }
+    const Primitive* d = findIn(g_, h_.id);
+    if (!d) return out;
+    auto relation = [&](SnapKind k, PrimitiveId other, int variant) {
+        Constraint c;
+        c.p1 = h_.id;
+        switch (k) {
+            case SnapKind::Horizontal: c.type = ConstraintType::Horizontal; break;
+            case SnapKind::Vertical: c.type = ConstraintType::Vertical; break;
+            case SnapKind::Parallel: c.type = ConstraintType::Parallel; c.p2 = other; break;
+            case SnapKind::Perpendicular: c.type = ConstraintType::Perpendicular; c.p2 = other; break;
+            case SnapKind::EqualLength: c.type = ConstraintType::EqualLength; c.p2 = other; break;
+            case SnapKind::EqualRadius: c.type = ConstraintType::EqualRadius; c.p2 = other; break;
+            case SnapKind::Tangent: {
+                const Primitive* o = findIn(g_, other);
+                if (!o) return;
+                c.type = ConstraintType::Tangent;
+                c.p2 = other;
+                c.r1 = d->isRound() ? PointRef::Centre : PointRef::Whole;
+                c.r2 = o->isRound() ? PointRef::Centre : PointRef::Whole;
+                c.axis = static_cast<std::uint8_t>(variant);
+                break;
+            }
+            default: return;
+        }
+        if (c.p2 == 0 && c.type != ConstraintType::Horizontal && c.type != ConstraintType::Vertical) return;
+        out.push_back(c);
+    };
+    relation(snap_->kind, snap_->id, snap_->variant);
+    if (snap_->id2) relation(snap_->kind2, snap_->id2, 0);
+    return out;
 }
 
 std::optional<Constraint> DragSession::snapConstraint() const {
@@ -491,13 +750,14 @@ std::optional<PrimitiveId> mergeWithNeighbour(std::vector<Primitive>& geometry, 
             if (pid != id && pid != o.id) return;
             const bool fromO = pid == o.id;
             pid = id;
-            if (!usesPoints(c.type) || ref == PointRef::Centre) return;
+            if (!usesPoints(c.type) || ref == PointRef::Centre || ref == PointRef::Whole) return;
             const PointRef far = fromO ? farRefO : farRefP;
             if (ref == far) ref = fromO ? PointRef::End : PointRef::Start;
             else drop = true;  // it was on the joint, which is no longer an end
         };
         remap(c.p1, c.r1);
         if (c.p2) remap(c.p2, c.r2);
+        if (c.p3 == o.id) c.p3 = id;  // a mirror line merged: still the same line
         if (drop || (c.p2 && c.p1 == c.p2)) continue;
         bool dup = false;
         for (const auto& k : out) dup = dup || sameConstraint(k, c);
@@ -647,17 +907,35 @@ Vec2 constraintLabelPos(const std::vector<Primitive>& geometry, const Constraint
     return constraintAnchor(geometry, c) + Vec2{offsetMm, offsetMm};
 }
 
+std::vector<Vec2> spreadLabels(std::vector<Vec2> pos, double spacing) {
+    for (std::size_t i = 0; i < pos.size(); ++i)
+        for (int guard = 0; guard < 50; ++guard) {
+            bool clash = false;
+            for (std::size_t j = 0; j < i && !clash; ++j) clash = distance(pos[i], pos[j]) < spacing * 0.95;
+            if (!clash) break;
+            pos[i].x += spacing;
+        }
+    return pos;
+}
+
 std::optional<ConstraintId> hitConstraintLabel(const std::vector<Primitive>& geometry,
                                                const std::vector<Constraint>& constraints, Vec2 p,
                                                double offsetMm, double radiusMm) {
-    std::optional<ConstraintId> best;
-    double bestD = radiusMm;
+    std::vector<Vec2> pos;
+    std::vector<ConstraintId> ids;
     for (const auto& c : constraints) {
         if (c.type == ConstraintType::Coincident || isDimension(c.type)) continue;  // dimensions have their own
-        const double d = distance(p, constraintLabelPos(geometry, c, offsetMm));
+        pos.push_back(constraintLabelPos(geometry, c, offsetMm));
+        ids.push_back(c.id);
+    }
+    pos = spreadLabels(std::move(pos), offsetMm / 1.6 * 2.2);  // as the renderer spaces them
+    std::optional<ConstraintId> best;
+    double bestD = radiusMm;
+    for (std::size_t i = 0; i < pos.size(); ++i) {
+        const double d = distance(p, pos[i]);
         if (d <= bestD) {
             bestD = d;
-            best = c.id;
+            best = ids[i];
         }
     }
     return best;

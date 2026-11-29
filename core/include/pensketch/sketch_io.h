@@ -13,7 +13,7 @@
 namespace pensketch {
 
 constexpr const char* kSketchFormatName = "pensketch";
-constexpr int kSketchFormatVersion = 5;  // 5 dimensions; 4 text; 3 splines; 2 geometry and constraints; older still load
+constexpr int kSketchFormatVersion = 6;  // 6 symmetric, touching tangents, construction; 5 dimensions; 4 text; 3 splines; 2 geometry and constraints; older still load
 
 class SketchFormatError : public std::runtime_error {
 public:

@@ -99,6 +99,11 @@ enum CommandId : int {
     kCmdDimToCancel,
     kCmdDimAxis,
     kCmdDimFlip,
+    kCmdConstrain = 1100,
+    kCmdConstruction,       // Tools: new strokes are construction
+    kCmdPieceConstruction,  // the selected piece(s): construction or not
+    kCmdSuggest,
+    kCmdAutoSuggest,
 };
 
 constexpr wchar_t kHelpUrl[] = L"https://ftkalcevic.github.io/pensketch/help.html";
@@ -170,6 +175,10 @@ HMENU buildMenu() {
     AppendMenuW(sketch, MF_STRING, kCmdRejectAll, L"&Reject all suggestions\tEsc");
     AppendMenuW(sketch, MF_STRING, kCmdDimension, L"Di&mension the selected piece (length or radius)\tCtrl+D");
     AppendMenuW(sketch, MF_STRING, kCmdDimTo, L"Dimension &to another piece or point\tCtrl+Shift+D");
+    AppendMenuW(sketch, MF_STRING, kCmdConstrain, L"C&onstrain to another piece or point (tangent, parallel...)\tCtrl+K");
+    AppendMenuW(sketch, MF_STRING, kCmdSuggest, L"S&uggest constraints for what changed\tCtrl+G");
+    AppendMenuW(sketch, MF_STRING, kCmdPieceConstruction, L"Selected piece: constructio&n or not");
+    AppendMenuW(sketch, MF_STRING, kCmdConstruction, L"Draw constructio&n lines");
     AppendMenuW(sketch, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(sketch, MF_STRING, kCmdPieceLineArc, L"Selected piece: next shape (line, arc, spline, none)\tL");
     HMENU shape = CreatePopupMenu();
@@ -188,6 +197,7 @@ HMENU buildMenu() {
     HMENU options = CreatePopupMenu();
     AppendMenuW(options, MF_STRING, kCmdAutoJoin, L"&Auto join (draw on from line ends)");
     AppendMenuW(options, MF_STRING, kCmdSnap, L"S&nap while dragging");
+    AppendMenuW(options, MF_STRING, kCmdAutoSuggest, L"Suggest constraints after a &drag");
     AppendMenuW(options, MF_STRING, kCmdScreenSize, L"&Screen size...");
     AppendMenuW(options, MF_STRING, kCmdScreenInfo, L"Screen &info...");
     AppendMenuW(options, MF_STRING, kCmdHandwritingTest, L"&Handwriting test (selected strokes)...");
@@ -222,6 +232,8 @@ HACCEL buildAccelerators() {
         {FCONTROL | FVIRTKEY, 'B', kCmdBold},
         {FCONTROL | FVIRTKEY, 'D', kCmdDimension},
         {FCONTROL | FSHIFT | FVIRTKEY, 'D', kCmdDimTo},
+        {FCONTROL | FVIRTKEY, 'K', kCmdConstrain},
+        {FCONTROL | FVIRTKEY, 'G', kCmdSuggest},
         {FCONTROL | FVIRTKEY, 'I', kCmdItalic},
         {FCONTROL | FVIRTKEY, VK_OEM_6, kCmdTextBigger},
         {FCONTROL | FVIRTKEY, VK_OEM_4, kCmdTextSmaller},
@@ -273,11 +285,14 @@ std::vector<RibbonGroup> buildRibbonGroups() {
                    {kCmdToolSelect, "Select", glyph(0xEF20)},
                    {kCmdToolErase, "Erase", glyph(0xE75C)},
                    {kCmdToolText, "Text", glyph(0xE8D2)},
+                   {kCmdConstruction, "Construction", glyph(0xE7FD)},
                    {kCmdSelectAll, "Select all", glyph(0xE8B3)}}},
         {"Sketch", {{kCmdCleanUp, "Clean up", glyph(0xEB3C)},
                     {kCmdAccept, "Accept", glyph(0xE8FB)},
                     {kCmdRejectAll, "Reject", glyph(0xE711)},
-                    {kCmdDimension, "Dimension", glyph(0xED5E)}}},
+                    {kCmdDimension, "Dimension", glyph(0xED5E)},
+                    {kCmdConstrain, "Constrain", glyph(0xE71B)},
+                    {kCmdSuggest, "Suggest", glyph(0xE82F)}}},
         {"View", {{kCmdShowInk, "Ink", glyph(0xEDC6)},
                   {kCmdShowBoth, "Both", glyph(0xE81E)},
                   {kCmdShowGeometry, "Geometry", glyph(0xE15B)},
@@ -288,6 +303,7 @@ std::vector<RibbonGroup> buildRibbonGroups() {
                   {kCmdFullScreen, "Full screen", glyph(0xE740)}}},
         {"Options", {{kCmdAutoJoin, "Auto join", glyph(0xE71B)},
                      {kCmdSnap, "Snap", glyph(0xE7C9)},
+                     {kCmdAutoSuggest, "Auto suggest", glyph(0xE945)},
                      {kCmdTouchDraws, "Fingers draw", glyph(0xE815)},
                      {kCmdReadout, "Readout", glyph(0xE9D9)},
                      {kCmdScreenSize, "Screen size", glyph(0xE7F4)},
@@ -557,6 +573,13 @@ void MainWindow::deliver(const std::vector<PenEvent>& events) {
 void MainWindow::afterChange() {
     if (auto r = ink_.takeTextEditRequest()) openTextEdit(*r);
     if (auto d = ink_.takeDimensionRequest()) enterDimension(*d);
+    if (auto c = ink_.takeConstrainRequest()) chooseConstraint(*c);
+    if (auto r = ink_.takeSymmetricResult()) {
+        status_ = *r == InkController::DimensionResult::Ok         ? L""
+                  : *r == InkController::DimensionResult::Conflict ? L"Symmetric can't be met with the other constraints."
+                                                                   : L"Symmetric needs a line to mirror about (tap a line).";
+        canvas_.invalidateCache();
+    }
     const unsigned changes = ink_.takeChanges();
     if (changes & kChangeDocument) updateTitle();
     if (changes & kChangeSelection) canvas_.invalidateCache();  // selection colours are in the cache
@@ -710,7 +733,8 @@ void MainWindow::layoutActionBar() {
     }
     Rect b;
     if (group) {
-        bar_.setButtons({{kCmdPieceToSpline, "One spline", glyph(0xE76F)}});
+        bar_.setButtons({{kCmdPieceToSpline, "One spline", glyph(0xE76F)},
+                         {kCmdPieceConstruction, "Construction", glyph(0xE7FD)}});
         for (PrimitiveId id : ink_.selectedPieces())
             if (const Primitive* q = doc_.findPrimitive(id)) b.addRect(bounds(*q));
     } else {
@@ -719,6 +743,8 @@ void MainWindow::layoutActionBar() {
         std::vector<RibbonButton> buttons{{kCmdPieceLineArc, next, glyph(0xE8AB)}};
         if (ink_.canDimensionSelected()) buttons.push_back({kCmdDimension, "Dimension", glyph(0xED5E)});
         if (ink_.canStartPairDimension()) buttons.push_back({kCmdDimTo, "Dim to", glyph(0xE72A)});
+        if (ink_.canStartConstrain()) buttons.push_back({kCmdConstrain, "Constrain", glyph(0xE71B)});
+        buttons.push_back({kCmdPieceConstruction, "Construction", glyph(0xE7FD)});
         if (p->kind == PrimitiveKind::Spline) {
             buttons.push_back({kCmdPointAdd, "Add point", glyph(0xE710)});
             buttons.push_back({kCmdPointDelete, "Del point", glyph(0xE738)});
@@ -1068,6 +1094,29 @@ void MainWindow::onCommand(int id) {
             status_.clear();
             break;
         case kCmdDimAxis: ink_.cycleDimensionAxis(ink_.selectedDimension()); break;
+        case kCmdConstrain:
+            if (ink_.canStartConstrain()) {
+                ink_.startConstrain();
+                status_ = L"Constrain: tap the second piece or point (an end, middle or centre), or the same line "
+                          L"again for horizontal / vertical. Esc cancels.";
+            } else {
+                status_ = L"Select a piece first (or tap one of its ends, middle or centre), then Constrain.";
+            }
+            break;
+        case kCmdConstruction: ink_.constructionMode = !ink_.constructionMode; break;
+        case kCmdPieceConstruction:
+            if (!ink_.toggleConstructionSelected()) status_ = L"Select a piece first.";
+            canvas_.invalidateCache();
+            break;
+        case kCmdSuggest: {
+            const int n = ink_.suggestNow();
+            wchar_t s[120];
+            if (n == 0) std::swprintf(s, 120, L"No constraints to suggest.");
+            else std::swprintf(s, 120, L"%d suggested: tap a label to switch it, Enter accepts, Esc rejects.", n);
+            status_ = s;
+            break;
+        }
+        case kCmdAutoSuggest: ink_.suggestAfterEdits = !ink_.suggestAfterEdits; break;
         case kCmdDimFlip: ink_.flipDimensionAngle(ink_.selectedDimension()); break;
         case kCmdStrokesToText:
             status_ = ink_.lassoToText() ? L"Pick what it says, or keep it as ink."
@@ -1474,6 +1523,37 @@ void MainWindow::fitFullScreen() {
                  SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
 }
 
+// What can hold between the two things picked: a finger-sized list, then add it.
+void MainWindow::chooseConstraint(const InkController::ConstrainRequest& r) {
+    if (r.choices.empty()) {
+        status_ = L"No constraint fits those two (try pieces: lines, arcs, circles; or two points).";
+        return;
+    }
+    std::vector<PickItem> items;
+    for (const auto& c : r.choices) items.push_back({widenUtf8(c.label), L""});
+    const auto pick = showListPicker(hwnd_, L"Constrain", items, 0, std::max(44.0, 9.0 * display_.pxPerMm));
+    if (!pick) {
+        status_.clear();
+        return;
+    }
+    if (r.choices[*pick].type == ConstraintType::Symmetric) {
+        ink_.applyConstrain(r, *pick);
+        status_ = L"Symmetric: tap the line to mirror about (usually a construction line). Esc cancels.";
+    } else {
+        switch (ink_.applyConstrain(r, *pick)) {
+            case InkController::DimensionResult::Ok: status_.clear(); break;
+            case InkController::DimensionResult::Conflict:
+                status_ = L"That can't be met with the other constraints (try Free on a piece).";
+                break;
+            case InkController::DimensionResult::Invalid: status_ = L"That doesn't apply here."; break;
+        }
+    }
+    afterChange();
+    updateMenu();
+    canvas_.invalidateCache();
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
 void MainWindow::updateMenu() {
     updateTextControls();
     if (!menu_) return;
@@ -1483,7 +1563,8 @@ void MainWindow::updateMenu() {
                                  kCmdAccept,     kCmdRejectAll,   kCmdPieceLineArc,    kCmdPieceMerge,
                                  kCmdPieceUnconstrain, kCmdPieceDelete, kCmdPieceToSpline, kCmdSnap,
                                  kCmdPointAdd,   kCmdPointDelete, kCmdToolText, kCmdStrokesToText, kCmdBold,
-                                 kCmdItalic,     kCmdDimension, kCmdDimTo, kCmdFullScreen};
+                                 kCmdItalic,     kCmdDimension, kCmdDimTo, kCmdFullScreen,
+                                 kCmdConstrain, kCmdConstruction, kCmdPieceConstruction, kCmdAutoSuggest};
     for (int id : kItems) {
         const RibbonButtonState st = commandState(id);
         EnableMenuItem(menu_, static_cast<UINT>(id), MF_BYCOMMAND | (st.enabled ? MF_ENABLED : MF_GRAYED));
@@ -1505,6 +1586,13 @@ RibbonButtonState MainWindow::commandState(int id) const {
         case kCmdTouchDraws: st.checked = ink_.touchDraws; break;
         case kCmdAutoJoin: st.checked = ink_.autoJoin; break;
         case kCmdSnap: st.checked = ink_.snapDrag; break;
+        case kCmdAutoSuggest: st.checked = ink_.suggestAfterEdits; break;
+        case kCmdConstruction: st.checked = ink_.constructionMode; break;
+        case kCmdPieceConstruction:
+            st.enabled = ink_.selectedPrimitive() != 0 || !ink_.selectedPieces().empty();
+            st.checked = ink_.selectedIsConstruction();
+            break;
+        case kCmdConstrain: st.enabled = ink_.canStartConstrain(); break;
         case kCmdPointDelete: st.enabled = ink_.canDeleteControlPoint(); break;
         case kCmdPointAdd: {
             const Primitive* p = doc_.findPrimitive(ink_.selectedPrimitive());

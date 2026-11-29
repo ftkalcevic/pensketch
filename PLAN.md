@@ -679,6 +679,23 @@ handwriting stays on screen until a guess is picked; typed text is 3.5 mm.
   the button is held over the screen. The eraser end still erases. Barrel
   no longer suspends snapping.
 
+- **More constraints** (Frank): tangent (a line touching an arc or circle;
+  two arcs or circles touching outside or inside), perpendicular, parallel,
+  equal (length, radius) and symmetric (two points, or two like pieces,
+  about a line; a new `symmetric` constraint with a third piece, the mirror
+  line, which the solver holds still). Applied on purpose with **Constrain**
+  (pick two pieces or points, choose from what fits, the same line twice
+  for horizontal / vertical; refused if it can't be met; circles keep their
+  size if they can); snapped to while dragging (a line end: level, upright,
+  parallel, square, tangent to a circle, equal length; a circle's centre or
+  rim: touching a line or circle, equal radius), added on release; and
+  suggested after a drag (**Auto suggest**) or on request (**Suggest**),
+  including touching tangents across shapes and points mirrored about a
+  construction line.
+- **Construction geometry**: a Tools toggle to draw it, a piece-bar toggle
+  to switch pieces; thin, dashed, purple; constrainable and snappable; to be
+  left out of profiles for Alibre. File format version 6.
+
 Not yet: picking writing out of a mixed sketch automatically (InkAnalyzer),
 rotated text, dimensions, and (Frank, later) a slider or spinner for the
 text size alongside the size list.

@@ -94,6 +94,7 @@ json::Value documentToJson(const Document& doc) {
         js.set("id", static_cast<unsigned long long>(s.id));
         js.set("width", roundTo(s.style.widthMm, 1e-4));
         js.set("color", s.style.color.toHex());
+        if (s.construction) js.set("construction", true);  // version 6
         json::Array pts;
         pts.reserve(s.points.size());
         for (const auto& p : s.points) pts.push_back(pointToJson(p));
@@ -160,12 +161,14 @@ json::Value documentToJson(const Document& doc) {
         jc.set("type", constraintName(c.type));
         jc.set("p1", static_cast<unsigned long long>(c.p1));
         const bool usesRefs = c.type == ConstraintType::Coincident || c.type == ConstraintType::Tangent ||
-                              c.type == ConstraintType::PairDistance;
+                              c.type == ConstraintType::PairDistance || c.type == ConstraintType::Symmetric;
         if (usesRefs) jc.set("ref1", refName(c.r1));
         if (c.p2) {
             jc.set("p2", static_cast<unsigned long long>(c.p2));
             if (usesRefs) jc.set("ref2", refName(c.r2));
         }
+        if (c.p3) jc.set("p3", static_cast<unsigned long long>(c.p3));  // version 6: symmetric about this line
+        if (c.type == ConstraintType::Tangent && c.axis == 1) jc.set("inside", true);  // version 6
         if (c.type == ConstraintType::Distance || c.type == ConstraintType::Radius ||
             c.type == ConstraintType::PairDistance || c.type == ConstraintType::Angle) {  // version 5
             jc.set("value", roundTo(c.value, 1e-6));
@@ -249,6 +252,7 @@ Document documentFromJson(const json::Value& root) {
             if (!c->isString() || !Color::fromHex(c->asString(), s.style.color))
                 bad("a stroke color is not #rrggbb");
         }
+        if (const json::Value* cv = js.find("construction")) s.construction = cv->isBool() && cv->asBool();
         const json::Value& pts = require(js, "points");
         if (!pts.isArray()) bad("stroke points are not an array");
         for (const auto& jp : pts.asArray()) {
@@ -343,6 +347,9 @@ Document documentFromJson(const json::Value& root) {
             c.id = idFrom(jc, "id");
             c.p1 = idFrom(jc, "p1");
             c.p2 = idFrom(jc, "p2");
+            c.p3 = idFrom(jc, "p3");
+            if (const json::Value* in = jc.find("inside"); in && c.type == ConstraintType::Tangent)
+                c.axis = in->isBool() && in->asBool() ? 1 : 0;
             c.r1 = refFromName(jc.find("ref1"));
             c.r2 = refFromName(jc.find("ref2"));
             if (c.type == ConstraintType::Distance || c.type == ConstraintType::Radius ||
@@ -365,7 +372,10 @@ Document documentFromJson(const json::Value& root) {
         return false;
     };
     cons.erase(std::remove_if(cons.begin(), cons.end(),
-                              [&](const Constraint& c) { return !exists(c.p1) || (c.p2 && !exists(c.p2)); }),
+                              [&](const Constraint& c) {
+                                  return !exists(c.p1) || (c.p2 && !exists(c.p2)) || (c.p3 && !exists(c.p3)) ||
+                                         (c.type == ConstraintType::Symmetric && !c.p3);
+                              }),
                cons.end());
     doc.setGeometry(std::move(geom), std::move(cons));
 

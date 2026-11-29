@@ -44,7 +44,11 @@ std::size_t SceneRenderer::drawDocument(Canvas& canvas, const Document& doc, con
         const bool selected = std::find(selection.begin(), selection.end(), s.id) != selection.end();
         const bool converted = mode != DisplayMode::Ink && doc.isConverted(s.id);
         if (converted && mode == DisplayMode::Geometry && !selected) continue;
-        drawStroke(canvas, s, view, selected ? selectionColor : converted ? fadedInkColor : s.style.color);
+        drawStroke(canvas, s, view,
+                   selected    ? selectionColor
+                   : converted ? fadedInkColor
+                   : s.construction ? constructionInkColor
+                                    : s.style.color);
         ++drawn;
     }
     if (mode != DisplayMode::Ink) {
@@ -59,6 +63,17 @@ std::size_t SceneRenderer::drawDocument(Canvas& canvas, const Document& doc, con
 void SceneRenderer::drawGeometry(Canvas& canvas, const Document& doc, const ViewTransform& view) const {
     const double seg = view.lengthToDocument(3.0);
     for (const auto& p : doc.geometry()) {
+        if (p.construction) {
+            // A guide: thin and dashed, in its own colour.
+            canvas.strokeDashedPolyline(toScreen(toPolyline(p, seg), view), constructionColor, geometryWidthPx * 0.6,
+                                        p.kind == PrimitiveKind::Circle);
+            if (p.hasEnds()) {
+                canvas.fillCircle(view.toScreen(p.a), geometryWidthPx, constructionColor);
+                canvas.fillCircle(view.toScreen(p.b), geometryWidthPx, constructionColor);
+            }
+            if (p.isRound()) canvas.fillCircle(view.toScreen(p.centre), geometryWidthPx * 0.8, constructionColor);
+            continue;
+        }
         canvas.strokePolyline(toScreen(toPolyline(p, seg), view), geometryColor, geometryWidthPx,
                               p.kind == PrimitiveKind::Circle);
         if (p.hasEnds()) {
@@ -126,12 +141,17 @@ void SceneRenderer::drawDimensions(Canvas& canvas, const Document& doc, const Vi
 
 void SceneRenderer::drawConstraints(Canvas& canvas, const Document& doc, const ViewTransform& view) const {
     const double r = constraintLabelRadiusPx > 0 ? constraintLabelRadiusPx : labelRadiusPx * 0.7;
+    std::vector<Vec2> at;
+    std::vector<const Constraint*> which;
     for (const auto& c : doc.constraints()) {
         if (c.type == ConstraintType::Coincident) continue;  // the shared end dot shows these
         if (isDimension(c.type)) continue;                   // drawn as dimensions
-        const Vec2 at = view.toScreen(constraintAnchor(doc.geometry(), c)) + Vec2{r * 1.6, r * 1.6};
-        canvas.drawLabel(at, r, constraintSymbol(c.type), Color{1, 1, 1, 1}, constraintColor);
+        at.push_back(view.toScreen(constraintAnchor(doc.geometry(), c)) + Vec2{r * 1.6, r * 1.6});
+        which.push_back(&c);
     }
+    at = spreadLabels(std::move(at), r * 2.2);  // side by side, not on top of each other
+    for (std::size_t i = 0; i < at.size(); ++i)
+        canvas.drawLabel(at[i], r, constraintSymbol(which[i]->type), Color{1, 1, 1, 1}, constraintColor);
 }
 
 void SceneRenderer::drawSuggestions(Canvas& canvas, const Document& doc, const std::vector<Suggestion>& suggestions,
@@ -197,6 +217,20 @@ void SceneRenderer::drawSnap(Canvas& canvas, const Snap& s, const ViewTransform&
             canvas.strokePolyline({at + Vec2{-r * 0.6, -r * 0.6}, at + Vec2{r * 0.6, r * 0.6}}, snapColor, w, false);
             canvas.strokePolyline({at + Vec2{-r * 0.6, r * 0.6}, at + Vec2{r * 0.6, -r * 0.6}}, snapColor, w, false);
             break;
+        default: {
+            // A relation to another piece: its guides (the reference line,
+            // extended), and labels saying what will hold.
+            for (const auto& gd : s.guides) {
+                const Vec2 a = gd[0], b = gd[1];
+                const Vec2 u = distance(a, b) > 1e-9 ? normalized(b - a) : Vec2{1, 0};
+                const double ext = view.lengthToDocument(r * 4.0);
+                canvas.strokeDashedPolyline({view.toScreen(a - u * ext), view.toScreen(b + u * ext)}, snapColor, 1.2, false);
+            }
+            canvas.fillCircle(at, r * 0.3, snapColor);
+            for (const auto& [pos, text] : s.marks)
+                canvas.drawLabel(view.toScreen(pos), r * 0.9, text, Color{1, 1, 1, 1}, snapColor);
+            break;
+        }
     }
 }
 
