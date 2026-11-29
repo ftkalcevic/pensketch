@@ -696,6 +696,16 @@ handwriting stays on screen until a guess is picked; typed text is 3.5 mm.
   to switch pieces; thin, dashed, purple; constrainable and snappable; to be
   left out of profiles for Alibre. File format version 6.
 
+- **Mirror** (Frank): select pieces, Mirror, tap a line. The copies are real
+  pieces tied to the originals by symmetric constraints (ends, circle
+  centres; equal radius for arcs and circles), as Alibre's sketch mirror
+  does, so editing one side moves the other through the solver. Joins and
+  mirror-proof constraints among the pieces are copied; points on the line
+  are shared and held on it; a line along the mirror line isn't copied, so a
+  half profile closes. Copies get mirrored ink. One undo step. Later, if
+  wanted: a live mirror / "draw symmetric" mode (ink mirrored as you draw),
+  and mirroring dimensions and text.
+
 Not yet: picking writing out of a mixed sketch automatically (InkAnalyzer),
 rotated text, dimensions, and (Frank, later) a slider or spinner for the
 text size alongside the size list.

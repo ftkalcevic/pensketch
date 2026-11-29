@@ -261,7 +261,7 @@ public:
         PointRef ra = PointRef::Whole, rb = PointRef::Whole;
         std::vector<ConstrainChoice> choices;  // empty: nothing fits what was picked
     };
-    enum class PickFor { Dimension, Constrain, Axis };
+    enum class PickFor { Dimension, Constrain, Axis, Mirror };
     PickFor pickingFor() const { return pickFor_; }
     bool canStartConstrain() const;
     void startConstrain();
@@ -274,6 +274,15 @@ public:
     // circles by centre plus equal radius) about a line.
     std::vector<Constraint> symmetricConstraints(PrimitiveId a, PointRef ra, PrimitiveId b, PointRef rb,
                                                  PrimitiveId axis) const;
+    // Mirror: with pieces selected (tapped or lassoed), startMirror() makes the
+    // next tap pick the line to mirror across; the copies are added (tied to
+    // the originals by symmetric constraints), one undo step, and selected.
+    bool canStartMirror() const;
+    void startMirror();
+    // How the mirror went: the number of pieces copied, or 0 if the line
+    // picked wasn't a line (or nothing could be copied).
+    std::optional<int> takeMirrorResult();
+    int mirrorSelectedAcross(PrimitiveId axis);  // the same without the tap
     // Adds constraints and solves; refused (nothing changes) if they can't all hold.
     DimensionResult applyConstraints(std::vector<Constraint> add, const char* name);
     bool cycleDimensionAxis(ConstraintId id);  // between two points: straight, horizontal, vertical
@@ -416,6 +425,8 @@ private:
     void pickConstrainSecond(PrimitiveId firstId, PointRef firstRef, PrimitiveId id, PointRef ref);
     void pickAxis(PrimitiveId id);
     PickFor pickFor_ = PickFor::Dimension;
+    std::vector<PrimitiveId> mirrorIds_;
+    std::optional<int> mirrorResult_;
     std::vector<PrimitiveId> lastChanged_;  // the pieces the last drag moved
     std::optional<ConstrainRequest> constrainRequest_;
     std::optional<DimensionResult> symmetricResult_;

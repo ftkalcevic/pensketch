@@ -9,6 +9,8 @@
 #include <string>
 
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <vector>
@@ -214,5 +216,25 @@ std::vector<Vec2> spreadLabels(std::vector<Vec2> positions, double spacing);
 std::optional<ConstraintId> hitConstraintLabel(const std::vector<Primitive>& geometry,
                                                const std::vector<Constraint>& constraints, Vec2 p,
                                                double offsetMm, double radiusMm);
+
+// ---- Mirror ----
+Vec2 mirrorAcross(Vec2 p, const Primitive& axis);
+struct MirrorResult {
+    std::vector<Primitive> geometry;     // the old geometry plus the copies
+    std::vector<Constraint> constraints; // plus the copies' constraints and the ties (ids 0)
+    std::map<PrimitiveId, PrimitiveId> copies;  // original -> its mirror image
+};
+// Copies the pieces `ids` mirrored across line `axisId` (arcs run the other
+// way, spline control points mirrored, construction kept), with the joins and
+// the mirror-proof constraints among them, and ties each copy to its original:
+// ends and circle centres symmetric about the line, the same radius for arcs
+// and circles. A point on the line (within onAxisMm) isn't copied apart: the
+// copy meets the original there and the point stays on the line. A line along
+// the mirror line, or a circle centred on it, isn't copied. Copies have no
+// source stroke. Nothing if the axis isn't a line or nothing would be copied.
+std::optional<MirrorResult> mirrorPieces(const std::vector<Primitive>& geometry,
+                                         const std::vector<Constraint>& constraints,
+                                         const std::vector<PrimitiveId>& ids, PrimitiveId axisId,
+                                         const std::function<PrimitiveId()>& newId, double onAxisMm = 0.05);
 
 }  // namespace pensketch

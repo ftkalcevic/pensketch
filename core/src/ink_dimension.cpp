@@ -164,6 +164,13 @@ void InkController::pickSecond(PrimitiveId id, PointRef ref) {
         pickAxis(id);
         return;
     }
+    if (purpose == PickFor::Mirror) {
+        pairFirstId_ = 0;
+        pickFor_ = PickFor::Dimension;
+        changes_ |= kChangeSelection;
+        mirrorResult_ = mirrorSelectedAcross(id);
+        return;
+    }
     pairFirstId_ = 0;
     pickFor_ = PickFor::Dimension;
     changes_ |= kChangeSelection;

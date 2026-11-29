@@ -104,6 +104,7 @@ enum CommandId : int {
     kCmdPieceConstruction,  // the selected piece(s): construction or not
     kCmdSuggest,
     kCmdAutoSuggest,
+    kCmdMirror,
 };
 
 constexpr wchar_t kHelpUrl[] = L"https://ftkalcevic.github.io/pensketch/help.html";
@@ -177,6 +178,7 @@ HMENU buildMenu() {
     AppendMenuW(sketch, MF_STRING, kCmdDimTo, L"Dimension &to another piece or point\tCtrl+Shift+D");
     AppendMenuW(sketch, MF_STRING, kCmdConstrain, L"C&onstrain to another piece or point (tangent, parallel...)\tCtrl+K");
     AppendMenuW(sketch, MF_STRING, kCmdSuggest, L"S&uggest constraints for what changed\tCtrl+G");
+    AppendMenuW(sketch, MF_STRING, kCmdMirror, L"Selected pieces: m&irror across a line\tCtrl+Shift+M");
     AppendMenuW(sketch, MF_STRING, kCmdPieceConstruction, L"Selected piece: constructio&n or not");
     AppendMenuW(sketch, MF_STRING, kCmdConstruction, L"Draw constructio&n lines");
     AppendMenuW(sketch, MF_SEPARATOR, 0, nullptr);
@@ -234,6 +236,7 @@ HACCEL buildAccelerators() {
         {FCONTROL | FSHIFT | FVIRTKEY, 'D', kCmdDimTo},
         {FCONTROL | FVIRTKEY, 'K', kCmdConstrain},
         {FCONTROL | FVIRTKEY, 'G', kCmdSuggest},
+        {FCONTROL | FSHIFT | FVIRTKEY, 'M', kCmdMirror},
         {FCONTROL | FVIRTKEY, 'I', kCmdItalic},
         {FCONTROL | FVIRTKEY, VK_OEM_6, kCmdTextBigger},
         {FCONTROL | FVIRTKEY, VK_OEM_4, kCmdTextSmaller},
@@ -292,6 +295,7 @@ std::vector<RibbonGroup> buildRibbonGroups() {
                     {kCmdRejectAll, "Reject", glyph(0xE711)},
                     {kCmdDimension, "Dimension", glyph(0xED5E)},
                     {kCmdConstrain, "Constrain", glyph(0xE71B)},
+                    {kCmdMirror, "Mirror", glyph(0xE7AD)},
                     {kCmdSuggest, "Suggest", glyph(0xE82F)}}},
         {"View", {{kCmdShowInk, "Ink", glyph(0xEDC6)},
                   {kCmdShowBoth, "Both", glyph(0xE81E)},
@@ -574,6 +578,17 @@ void MainWindow::afterChange() {
     if (auto r = ink_.takeTextEditRequest()) openTextEdit(*r);
     if (auto d = ink_.takeDimensionRequest()) enterDimension(*d);
     if (auto c = ink_.takeConstrainRequest()) chooseConstraint(*c);
+    if (auto n = ink_.takeMirrorResult()) {
+        if (*n > 0) {
+            wchar_t s[120];
+            std::swprintf(s, 120, L"Mirrored %d piece%s; the copies stay symmetric to the originals.", *n,
+                          *n == 1 ? L"" : L"s");
+            status_ = s;
+        } else {
+            status_ = L"Mirror needs a straight line to mirror across (tap a line).";
+        }
+        canvas_.invalidateCache();
+    }
     if (auto r = ink_.takeSymmetricResult()) {
         status_ = *r == InkController::DimensionResult::Ok         ? L""
                   : *r == InkController::DimensionResult::Conflict ? L"Symmetric can't be met with the other constraints."
@@ -665,7 +680,9 @@ void MainWindow::layoutActionBar() {
     }
     // Picking the second piece or point of a dimension: only a way out.
     if (ink_.pickingSecond()) {
-        if (const Primitive* first = doc_.findPrimitive(ink_.selectedPrimitive())) {
+        const Primitive* first = doc_.findPrimitive(ink_.selectedPrimitive());
+        if (!first && !ink_.selectedPieces().empty()) first = doc_.findPrimitive(ink_.selectedPieces().front());
+        if (first) {
             bar_.setButtons({{kCmdDimToCancel, "Cancel", glyph(0xE711)}});
             bar_.layout(screenRect(bounds(*first)).inflated(10.0), btnPx, view);
             return;
@@ -734,6 +751,7 @@ void MainWindow::layoutActionBar() {
     Rect b;
     if (group) {
         bar_.setButtons({{kCmdPieceToSpline, "One spline", glyph(0xE76F)},
+                         {kCmdMirror, "Mirror", glyph(0xE7AD)},
                          {kCmdPieceConstruction, "Construction", glyph(0xE7FD)}});
         for (PrimitiveId id : ink_.selectedPieces())
             if (const Primitive* q = doc_.findPrimitive(id)) b.addRect(bounds(*q));
@@ -744,6 +762,7 @@ void MainWindow::layoutActionBar() {
         if (ink_.canDimensionSelected()) buttons.push_back({kCmdDimension, "Dimension", glyph(0xED5E)});
         if (ink_.canStartPairDimension()) buttons.push_back({kCmdDimTo, "Dim to", glyph(0xE72A)});
         if (ink_.canStartConstrain()) buttons.push_back({kCmdConstrain, "Constrain", glyph(0xE71B)});
+        buttons.push_back({kCmdMirror, "Mirror", glyph(0xE7AD)});
         buttons.push_back({kCmdPieceConstruction, "Construction", glyph(0xE7FD)});
         if (p->kind == PrimitiveKind::Spline) {
             buttons.push_back({kCmdPointAdd, "Add point", glyph(0xE710)});
@@ -1104,6 +1123,14 @@ void MainWindow::onCommand(int id) {
             }
             break;
         case kCmdConstruction: ink_.constructionMode = !ink_.constructionMode; break;
+        case kCmdMirror:
+            if (ink_.canStartMirror()) {
+                ink_.startMirror();
+                status_ = L"Mirror: tap the line to mirror across (usually a construction line). Esc cancels.";
+            } else {
+                status_ = L"Select the pieces to mirror first (tap one, or lasso several), then Mirror.";
+            }
+            break;
         case kCmdPieceConstruction:
             if (!ink_.toggleConstructionSelected()) status_ = L"Select a piece first.";
             canvas_.invalidateCache();
@@ -1564,7 +1591,7 @@ void MainWindow::updateMenu() {
                                  kCmdPieceUnconstrain, kCmdPieceDelete, kCmdPieceToSpline, kCmdSnap,
                                  kCmdPointAdd,   kCmdPointDelete, kCmdToolText, kCmdStrokesToText, kCmdBold,
                                  kCmdItalic,     kCmdDimension, kCmdDimTo, kCmdFullScreen,
-                                 kCmdConstrain, kCmdConstruction, kCmdPieceConstruction, kCmdAutoSuggest};
+                                 kCmdConstrain, kCmdConstruction, kCmdPieceConstruction, kCmdAutoSuggest, kCmdMirror};
     for (int id : kItems) {
         const RibbonButtonState st = commandState(id);
         EnableMenuItem(menu_, static_cast<UINT>(id), MF_BYCOMMAND | (st.enabled ? MF_ENABLED : MF_GRAYED));
@@ -1593,6 +1620,7 @@ RibbonButtonState MainWindow::commandState(int id) const {
             st.checked = ink_.selectedIsConstruction();
             break;
         case kCmdConstrain: st.enabled = ink_.canStartConstrain(); break;
+        case kCmdMirror: st.enabled = ink_.canStartMirror(); break;
         case kCmdPointDelete: st.enabled = ink_.canDeleteControlPoint(); break;
         case kCmdPointAdd: {
             const Primitive* p = doc_.findPrimitive(ink_.selectedPrimitive());

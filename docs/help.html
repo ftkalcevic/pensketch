@@ -70,6 +70,7 @@
   <a href="#snapping">Snapping</a>
   <a href="#constraints">Constraints</a>
   <a href="#construction">Construction lines</a>
+  <a href="#mirror">Mirror</a>
   <a href="#dimensions">Dimensions</a>
   <a href="#text">Text and labels</a>
   <a href="#views">Views and the readout</a>
@@ -144,6 +145,7 @@
   <tr><td class="btn" data-button="Reject">Reject</td><td>Drops all the suggestions.</td><td class="key"><kbd>Esc</kbd></td></tr>
   <tr><td class="btn" data-button="Dimension">Dimension</td><td>Gives the selected line a length, or the selected arc or circle a radius. See <a href="#dimensions">Dimensions</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>D</kbd></td></tr>
   <tr><td class="btn" data-button="Constrain">Constrain</td><td>From the selected piece (or the end, middle or centre you tapped on it) to a second one you tap next, then pick what holds: tangent, parallel, perpendicular, equal, symmetric, coincident, concentric; the same line twice for horizontal or vertical. See <a href="#constraints">Constraints</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>K</kbd></td></tr>
+  <tr><td class="btn" data-button="Mirror">Mirror</td><td>Mirrors the selected piece(s) across a line you tap next: copies that stay mirror images of the originals. See <a href="#mirror">Mirror</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd></td></tr>
   <tr><td class="btn" data-button="Suggest">Suggest</td><td>Suggests constraints for what changed: the selected piece(s), else what the last drag moved, else everything. Tap labels to switch them, then Accept or Reject.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>G</kbd></td></tr>
 </table>
 
@@ -255,6 +257,7 @@
   <tr><td class="btn" data-bar="To ...">To Arc / To Spline / To None / To Line / To Circle</td><td>Steps the piece to the shape named on the button (the next in the cycle). See <a href="#splines">the shape cycle</a>. Same as tapping the selected piece again.</td><td class="key"><kbd>L</kbd></td></tr>
   <tr><td class="btn" data-bar="Dimension">Dimension</td><td>A length for a line, a radius for an arc or circle: opens the number pad. Not for splines.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>D</kbd></td></tr>
   <tr><td class="btn" data-bar="Constrain">Constrain</td><td>A constraint from this piece (or the point you tapped on it) to the next one you tap: a list shows what fits. See <a href="#constraints">Constraints</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>K</kbd></td></tr>
+  <tr><td class="btn" data-bar="Mirror">Mirror</td><td>Mirrors the piece across the line you tap next. See <a href="#mirror">Mirror</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd></td></tr>
   <tr><td class="btn" data-bar="Construction">Construction</td><td>Makes the piece construction geometry (thin, dashed, purple), or back. Highlighted when it is.</td><td class="key"></td></tr>
   <tr><td class="btn" data-bar="Dim to">Dim to</td><td>A dimension from this piece (or the end, middle or centre you last tapped on it) to another: tap the second piece or point next. See <a href="#dimensions-between">Dimensions between pieces</a>. While picking, the bar has only <b>Cancel</b> (or press <kbd>Esc</kbd>, or tap an empty spot).</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd></td></tr>
   <tr><td class="btn" data-bar="Merge">Merge</td><td>Joins it with the neighbour it meets end to end when they are one line (collinear) or one circle (arcs), or two splines that run into each other. Greyed when there is no such neighbour.</td><td class="key"><kbd>M</kbd></td></tr>
@@ -283,6 +286,7 @@
 <table>
   <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
   <tr><td class="btn" data-bar="One spline">One spline</td><td>Turns a chain of joined pieces into one spline, still joined (and tangent where it was) at its two ends; closed if the chain was.</td><td class="key"><kbd>P</kbd></td></tr>
+  <tr><td class="btn">Mirror</td><td>Mirrors them all across the line you tap next (a chain keeps its joins).</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd></td></tr>
   <tr><td class="btn">Construction</td><td>Makes them all construction geometry, or back.</td><td class="key"></td></tr>
 </table>
 
@@ -379,6 +383,19 @@
   <li>Or select a piece and tap <b>Construction</b> on its bar to switch it either way (lasso several to switch them all).</li>
 </ul>
 
+<h2 id="mirror">Mirror</h2>
+<p>Draw half of a symmetric part, then mirror it:</p>
+<ol>
+  <li>Select what to mirror: tap a piece, or lasso several.</li>
+  <li>Tap <b>Mirror</b> (piece bar, Sketch ribbon, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>), then tap the line to mirror across, usually a <a href="#construction">construction line</a>. <kbd>Esc</kbd> or <b>Cancel</b> stops.</li>
+</ol>
+<figure>
+  <img src="images/help-mirror.png" alt="Half a profile (lines, a rounded corner and a hole) drawn against a dashed construction line, mirrored into one closed shape, with symmetric labels">
+  <figcaption>The right half (lines, a rounded corner and a hole) lassoed and mirrored across the dashed construction line: one closed shape, the two sides held symmetric (&#x21D4;) and the same radius (=R).</figcaption>
+</figure>
+<p>The copies are ordinary pieces (with mirrored ink), selected afterwards, and tied to the originals by symmetric constraints: ends and circle centres mirror each other about the line, and arcs and circles keep the same radius. So the two sides stay mirror images: drag, dimension or constrain one side and the other follows. Joins and constraints among the mirrored pieces are copied too (level and upright only when the mirror line is itself level or upright). A point on the mirror line isn't doubled: the copy meets the original there, and the point stays on the line; a line lying along the mirror line, or a circle centred on it, isn't copied. So half a profile drawn against a centre line mirrors into one closed shape. One undo step.</p>
+<p>To let one side differ, delete a symmetric label (<b>Labels</b> on, tap it) or use <b>Free</b> on a piece. Dimensions and text aren't mirrored yet.</p>
+
 <h2 id="dimensions">Dimensions</h2>
 <p>Select a piece (Select tool, tap it) and tap <b>Dimension</b> on its bar (or the ribbon's Sketch group, or <kbd>Ctrl</kbd>+<kbd>D</kbd>). A line gets its <b>length</b>; an arc or circle its <b>radius</b>.</p>
 <pre>  length:   |&lt;------ 40 mm ------&gt;|
@@ -442,7 +459,7 @@
   <tr><th>Menu</th><th>Items</th></tr>
   <tr><td class="btn">File</td><td>New <kbd>Ctrl</kbd>+<kbd>N</kbd>, Open <kbd>Ctrl</kbd>+<kbd>O</kbd>, Save <kbd>Ctrl</kbd>+<kbd>S</kbd>, Save As <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, Exit</td></tr>
   <tr><td class="btn">Edit</td><td>Undo <kbd>Ctrl</kbd>+<kbd>Z</kbd>, Redo <kbd>Ctrl</kbd>+<kbd>Y</kbd> (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>), Clear all <kbd>Ctrl</kbd>+<kbd>Del</kbd></td></tr>
-  <tr><td class="btn">Sketch</td><td>Draw <kbd>D</kbd>, Select <kbd>S</kbd>, Erase <kbd>E</kbd>, Text <kbd>T</kbd>, Selected strokes: to text, Text style (Font, Size, Bigger <kbd>Ctrl</kbd>+<kbd>]</kbd>, Smaller <kbd>Ctrl</kbd>+<kbd>[</kbd>, Bold <kbd>Ctrl</kbd>+<kbd>B</kbd>, Italic <kbd>Ctrl</kbd>+<kbd>I</kbd>), Select all <kbd>Ctrl</kbd>+<kbd>A</kbd>, Clean up <kbd>C</kbd>, Accept suggestions <kbd>Enter</kbd>, Reject all <kbd>Esc</kbd>; Selected piece: next shape <kbd>L</kbd>, make it (Line or circle, Arc, Spline, None), Selected pieces: join into one spline <kbd>P</kbd>, Spline: add a control point, Spline: delete the picked control point <kbd>Del</kbd>, Selected piece: merge with neighbour <kbd>M</kbd>, remove constraints, delete <kbd>Del</kbd>, Dimension <kbd>Ctrl</kbd>+<kbd>D</kbd>, Dimension to <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, Constrain <kbd>Ctrl</kbd>+<kbd>K</kbd>, Suggest <kbd>Ctrl</kbd>+<kbd>G</kbd>, Selected piece: construction or not, Draw construction lines</td></tr>
+  <tr><td class="btn">Sketch</td><td>Draw <kbd>D</kbd>, Select <kbd>S</kbd>, Erase <kbd>E</kbd>, Text <kbd>T</kbd>, Selected strokes: to text, Text style (Font, Size, Bigger <kbd>Ctrl</kbd>+<kbd>]</kbd>, Smaller <kbd>Ctrl</kbd>+<kbd>[</kbd>, Bold <kbd>Ctrl</kbd>+<kbd>B</kbd>, Italic <kbd>Ctrl</kbd>+<kbd>I</kbd>), Select all <kbd>Ctrl</kbd>+<kbd>A</kbd>, Clean up <kbd>C</kbd>, Accept suggestions <kbd>Enter</kbd>, Reject all <kbd>Esc</kbd>; Selected piece: next shape <kbd>L</kbd>, make it (Line or circle, Arc, Spline, None), Selected pieces: join into one spline <kbd>P</kbd>, Spline: add a control point, Spline: delete the picked control point <kbd>Del</kbd>, Selected piece: merge with neighbour <kbd>M</kbd>, remove constraints, delete <kbd>Del</kbd>, Dimension <kbd>Ctrl</kbd>+<kbd>D</kbd>, Dimension to <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, Constrain <kbd>Ctrl</kbd>+<kbd>K</kbd>, Suggest <kbd>Ctrl</kbd>+<kbd>G</kbd>, Mirror <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>, Selected piece: construction or not, Draw construction lines</td></tr>
   <tr><td class="btn">View</td><td>Pen readout <kbd>F2</kbd>, Zoom in <kbd>Ctrl</kbd>+<kbd>=</kbd>, Zoom out <kbd>Ctrl</kbd>+<kbd>-</kbd>, Reset zoom <kbd>Ctrl</kbd>+<kbd>0</kbd>, Thinner pen <kbd>[</kbd>, Thicker pen <kbd>]</kbd>, Fingers draw, Show ink only, Show ink and geometry, Show geometry, Next view <kbd>V</kbd>, Show constraints <kbd>K</kbd></td></tr>
   <tr><td class="btn">Options</td><td>Auto join, Snap while dragging, Suggest constraints after a drag, Screen size, Screen info, Handwriting test</td></tr>
   <tr><td class="btn">Help</td><td>User guide <kbd>F1</kbd>, About PenSketch</td></tr>

@@ -5,7 +5,9 @@
 #include <set>
 
 #include "pensketch/edit.h"
+#include "pensketch/geometry.h"
 #include "pensketch/ink_controller.h"
+#include "pensketch/undo.h"
 
 namespace pensketch {
 
@@ -267,6 +269,113 @@ void InkController::pickAxis(PrimitiveId id) {
     changes_ |= kChangeSelection;
     const auto add = symmetricConstraints(symA_, symRa_, symB_, symRb_, id);
     symmetricResult_ = add.empty() ? DimensionResult::Invalid : applyConstraints(add, "Symmetric");
+}
+
+bool InkController::canStartMirror() const {
+    if (tool_ != Tool::Select) return false;
+    if (selectedPrimitive_ && doc_.findPrimitive(selectedPrimitive_)) return true;
+    return !selectedPieces_.empty();
+}
+
+void InkController::startMirror() {
+    if (!canStartMirror()) return;
+    mirrorIds_ = selectedPieces_;
+    if (selectedPrimitive_ &&
+        std::find(mirrorIds_.begin(), mirrorIds_.end(), selectedPrimitive_) == mirrorIds_.end())
+        mirrorIds_.push_back(selectedPrimitive_);
+    pairFirstId_ = mirrorIds_.front();
+    pickFor_ = PickFor::Mirror;
+    changes_ |= kChangeSelection;
+}
+
+std::optional<int> InkController::takeMirrorResult() {
+    auto r = mirrorResult_;
+    mirrorResult_.reset();
+    return r;
+}
+
+int InkController::mirrorSelectedAcross(PrimitiveId axisId) {
+    cancel();
+    std::vector<PrimitiveId> ids = mirrorIds_;
+    if (ids.empty()) {
+        ids = selectedPieces_;
+        if (selectedPrimitive_) ids.push_back(selectedPrimitive_);
+    }
+    mirrorIds_.clear();
+    const Primitive* axis = doc_.findPrimitive(axisId);
+    if (!axis) return 0;
+    auto res = mirrorPieces(doc_.geometry(), doc_.constraints(), ids, axisId, [this] { return doc_.newPrimitiveId(); });
+    if (!res) return 0;
+    // Each copy gets the mirror image of its ink (the part of the stroke it
+    // was fitted from), so it can be erased and shows like the rest.
+    std::vector<std::unique_ptr<Command>> parts;
+    for (auto& q : res->geometry) {
+        const auto orig = std::find_if(res->copies.begin(), res->copies.end(),
+                                       [&](const auto& kv) { return kv.second == q.id; });
+        if (orig == res->copies.end()) continue;
+        const Primitive* p = doc_.findPrimitive(orig->first);
+        if (!p) continue;
+        Stroke s;
+        const auto poly = toPolyline(*p, 0.5);
+        auto near = [&](Vec2 v) {
+            for (std::size_t i = 0; i + 1 < poly.size(); ++i)
+                if (distance(v, closestPointOnSegment(v, poly[i], poly[i + 1])) < 1.5) return true;
+            return false;
+        };
+        for (const auto& st : doc_.strokes()) {
+            if (!p->from(st.id)) continue;
+            s.style = st.style;
+            s.construction = st.construction;
+            for (const auto& pt : st.points)
+                if (near(pt.pos)) {
+                    StrokePoint m = pt;
+                    m.pos = mirrorAcross(pt.pos, *axis);
+                    s.points.push_back(m);
+                }
+        }
+        if (s.points.size() < 2) {
+            // No ink to go by: the piece itself.
+            s.points.clear();
+            s.style = style;
+            s.construction = q.construction;
+            double t = 0;
+            for (Vec2 v : toPolyline(q, 1.0)) {
+                StrokePoint m;
+                m.pos = v;
+                m.timeMs = (t += 8);
+                s.points.push_back(m);
+            }
+        }
+        auto add = std::make_unique<AddStrokeCommand>(std::move(s));
+        add->apply(doc_);
+        q.source = add->strokeId();
+        parts.push_back(std::move(add));
+    }
+    for (auto& c : res->constraints)
+        if (c.id == 0) c.id = doc_.newConstraintId();
+    // Tidy once: the copies sit exactly mirrored already, so little moves.
+    std::vector<Constraint> shape;
+    std::set<ConstraintId> seen;
+    for (const auto& [o, q] : res->copies)
+        for (const auto& k : shapeConstraints(res->constraints, q))
+            if (seen.insert(k.id).second) shape.push_back(k);
+    lastSolve_ = solveConstraints(res->geometry, shape);
+    auto g = std::make_unique<GeometryCommand>("Mirror", doc_.geometry(), doc_.constraints(), res->geometry,
+                                               res->constraints);
+    g->apply(doc_);
+    parts.push_back(std::move(g));
+    undo_.pushApplied(std::make_unique<CompositeCommand>("Mirror", std::move(parts)));
+    changes_ |= kChangeDocument | kChangeSelection;
+    // The copies are what's selected now.
+    selectedPrimitive_ = 0;
+    selectedPieces_.clear();
+    for (const auto& [o, q] : res->copies) selectedPieces_.push_back(q);
+    if (selectedPieces_.size() == 1) {
+        selectedPrimitive_ = selectedPieces_.front();
+        selectedPieces_.clear();
+    }
+    dropStaleState();
+    return static_cast<int>(res->copies.size());
 }
 
 std::optional<InkController::DimensionResult> InkController::takeSymmetricResult() {
