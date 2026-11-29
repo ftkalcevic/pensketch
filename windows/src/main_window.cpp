@@ -187,7 +187,7 @@ HMENU buildMenu() {
 
     HMENU options = CreatePopupMenu();
     AppendMenuW(options, MF_STRING, kCmdAutoJoin, L"&Auto join (draw on from line ends)");
-    AppendMenuW(options, MF_STRING, kCmdSnap, L"S&nap while dragging (barrel button suspends)");
+    AppendMenuW(options, MF_STRING, kCmdSnap, L"S&nap while dragging");
     AppendMenuW(options, MF_STRING, kCmdScreenSize, L"&Screen size...");
     AppendMenuW(options, MF_STRING, kCmdScreenInfo, L"Screen &info...");
     AppendMenuW(options, MF_STRING, kCmdHandwritingTest, L"&Handwriting test (selected strokes)...");
@@ -1532,10 +1532,10 @@ RibbonButtonState MainWindow::commandState(int id) const {
         case kCmdShowBoth: st.checked = renderer_.mode == DisplayMode::InkAndGeometry; break;
         case kCmdShowGeometry: st.checked = renderer_.mode == DisplayMode::Geometry; break;
         case kCmdShowConstraints: st.checked = renderer_.showConstraints; break;
-        case kCmdToolDraw: st.checked = ink_.tool() == Tool::Draw; break;
-        case kCmdToolSelect: st.checked = ink_.tool() == Tool::Select; break;
-        case kCmdToolErase: st.checked = ink_.tool() == Tool::Erase; break;
-        case kCmdToolText: st.checked = ink_.tool() == Tool::Text; break;
+        case kCmdToolDraw: st.checked = ink_.shownTool() == Tool::Draw; break;
+        case kCmdToolSelect: st.checked = ink_.shownTool() == Tool::Select; break;
+        case kCmdToolErase: st.checked = ink_.shownTool() == Tool::Erase; break;
+        case kCmdToolText: st.checked = ink_.shownTool() == Tool::Text; break;
         case kCmdBold: st.checked = ink_.currentTextStyle().bold; break;
         case kCmdDimension: st.enabled = ink_.canDimensionSelected(); break;
         case kCmdDimTo: st.enabled = ink_.canStartPairDimension(); break;

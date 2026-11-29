@@ -81,6 +81,13 @@ public:
     ContinueOptions cont;
 
     Tool tool() const { return tool_; }
+    // The tool to show as current: Select while the pen hovers with its barrel
+    // button held (the next touch will select), else tool().
+    Tool shownTool() const { return barrelHeld_ && tool_ != Tool::Select ? Tool::Select : tool_; }
+    // True while the Select tool is only on because of the barrel button (it
+    // goes back to the previous tool when nothing is selected any more, or the
+    // pen tip touches down on empty space).
+    bool barrelSelecting() const { return barrelReturn_.has_value(); }
     void setTool(Tool t);
 
     void handle(const PenEvent& e);
@@ -116,8 +123,7 @@ public:
     double constraintLabelRadiusMm = 2.0;  // how near a tap must be
     PrimitiveId selectedPrimitive() const { return selectedPrimitive_; }
     // Snapping while dragging handles (to ends, centres, middles, lining up,
-    // and onto curves); within cont.snapMm. Holding the pen's barrel button
-    // suspends it for that drag. A point snapped onto a point is joined there
+    // and onto curves); within cont.snapMm. A point snapped onto a point is joined there
     // when the drag ends (a centre onto a centre is made concentric).
     bool snapDrag = true;
     std::optional<Snap> dragSnap() const;
@@ -296,6 +302,7 @@ public:
 
     // Returns the InkChange bits accumulated since the last call, and resets them.
     unsigned takeChanges() {
+        settleBarrel();
         const unsigned c = changes_;
         changes_ = kChangeNone;
         return c;
@@ -329,6 +336,14 @@ private:
     std::vector<Document::Removed> erased_;
 
     Tool tool_ = Tool::Draw;
+    // The pen's barrel button: a stroke begun with it held is a Select-tool
+    // stroke whatever the tool. barrelReturn_ is the tool to go back to.
+    std::optional<Tool> barrelReturn_;
+    bool barrelHeld_ = false;  // hovering (or touching) with the barrel button held
+    void barrelBegin(const PenEvent& e);
+    void settleBarrel();
+    bool somethingSelected() const;
+    bool onSomething(Vec2 p) const;
     std::vector<StrokeId> selection_;
     std::vector<Vec2> lasso_;
     std::vector<Suggestion> suggestions_;

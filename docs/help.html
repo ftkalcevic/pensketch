@@ -92,7 +92,7 @@
   <tr><th>Input</th><th>What it does</th></tr>
   <tr><td class="btn">Pen tip</td><td>Does what the current tool does: draws (Draw), lassoes or drags handles (Select), erases (Erase), writes text (Text). Pressure sets the line width.</td></tr>
   <tr><td class="btn">Pen eraser end</td><td>Erases whatever the tool is. Touching a cleaned-up piece erases the stroke it came from.</td></tr>
-  <tr><td class="btn">Pen barrel button</td><td>Held while dragging a handle: switches snapping off for that drag.</td></tr>
+  <tr><td class="btn">Pen barrel button</td><td>Select, whatever the tool: hold it as the tip touches and that stroke works as the Select tool (tap a piece, text or dimension to select it, drag a handle, lasso from empty space). The ribbon shows Select while it is held. After selecting, the piece's bar works as usual; touching empty space with the plain tip goes straight back to the tool you had (and draws), as does a selection that empties. The eraser end still erases.</td></tr>
   <tr><td class="btn">One finger</td><td>Pans the page. A tap on a suggestion label, a piece or a text taps it; a finger on a handle (Select tool) drags it.</td></tr>
   <tr><td class="btn">Two fingers</td><td>Pinch to zoom (and pan).</td></tr>
   <tr><td class="btn">Palm</td><td>Ignored while the pen is near the screen.</td></tr>
@@ -332,7 +332,7 @@
   <li><b>Lining up</b> horizontally or vertically with a key point (a dashed guide line shows it).</li>
   <li><b>A point on a line or curve</b>.</li>
 </ol>
-<p>A marker shows what it found: a ring on an end, a ring with a dot on a centre, a triangle on a middle, guides when lining up, a cross on a curve. Letting go on a point joins it there in the same undo step: point on point is coincident, a circle centre on another centre is concentric. Hold the pen's barrel button to drag without snapping.</p>
+<p>A marker shows what it found: a ring on an end, a ring with a dot on a centre, a triangle on a middle, guides when lining up, a cross on a curve. Letting go on a point joins it there in the same undo step: point on point is coincident, a circle centre on another centre is concentric. To drag without snapping, turn off <b>Snap</b> (Options).</p>
 
 <h2 id="dimensions">Dimensions</h2>
 <p>Select a piece (Select tool, tap it) and tap <b>Dimension</b> on its bar (or the ribbon's Sketch group, or <kbd>Ctrl</kbd>+<kbd>D</kbd>). A line gets its <b>length</b>; an arc or circle its <b>radius</b>.</p>

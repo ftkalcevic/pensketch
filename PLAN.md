@@ -84,7 +84,8 @@ and degree), which is why the file stores them that way.
 A few simple cues that keep sketching free-form:
 - Handwritten numbers next to a line become dimensions (Windows handwriting
   recognition, `InkAnalyzer`).
-- The barrel button draws construction lines.
+- ~~The barrel button draws construction lines.~~ Superseded: the barrel
+  button is Select (Frank), see below.
 - A small mark sets a centre or axis.
 
 These map onto Alibre dimensions and constraints. Whether to add standard
@@ -562,8 +563,8 @@ on point is coincident (a centre on a line end is joined there), a centre on a
 centre is concentric. Lining up and landing on a curve only position the
 point (there is no point-on-curve constraint yet). A piece never snaps to
 itself or to the pieces joined to it. Options > Snap (ribbon and menu, on by
-default) turns it off; holding the pen's barrel button suspends it for one
-drag. Core: `findSnap` and `DragSession::setSnap` / `snapConstraint`.
+default) turns it off. (Holding the barrel button used to suspend it; the
+barrel button now means Select.) Core: `findSnap` and `DragSession::setSnap` / `snapConstraint`.
 
 ### Spline control points
 
@@ -669,6 +670,14 @@ handwriting stays on screen until a guess is picked; typed text is 3.5 mm.
   the taskbar, with no title bar or menu; the ribbon stays, and the button
   (now "Exit full") puts the window back as it was, maximised or not. Esc
   doesn't leave it. Not remembered between runs.
+
+- **Barrel button = Select** (Frank): a pen stroke begun with the barrel
+  button held is a Select-tool stroke whatever the tool (tap selects, drag
+  a handle, lasso). If it selects something the Select tool stays so the
+  floating bar works; the plain tip on empty space, or the selection
+  emptying, goes back to the previous tool. The ribbon shows Select while
+  the button is held over the screen. The eraser end still erases. Barrel
+  no longer suspends snapping.
 
 Not yet: picking writing out of a mixed sketch automatically (InkAnalyzer),
 rotated text, dimensions, and (Frank, later) a slider or spinner for the

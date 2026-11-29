@@ -133,7 +133,7 @@ TEST(Snap, AlignmentPositionsWithoutAConstraint) {
     CHECK(r.doc.constraints().empty());
 }
 
-TEST(Snap, OffAndBarrelButtonSuspendIt) {
+TEST(Snap, OffInOptionsTheBarrelButtonDoesntChangeIt) {
     Rig r({line(1, {0, 0}, {40, 0}), line(2, {0, 30}, {30, 30})});
     r.ink.snapDrag = false;
     drag(r.ink, {30, 30}, {41, 1.5}, r.t);
@@ -141,9 +141,9 @@ TEST(Snap, OffAndBarrelButtonSuspendIt) {
     CHECK(r.doc.constraints().empty());
     r.ink.undo();
     r.ink.snapDrag = true;
-    drag(r.ink, {30, 30}, {41, 1.5}, r.t, kButtonBarrel);  // held: no snap this time
-    CHECK_NEAR(r.doc.findPrimitive(2)->b.x, 41.0, 1e-9);
-    CHECK(r.doc.constraints().empty());
+    drag(r.ink, {30, 30}, {41, 1.5}, r.t, kButtonBarrel);  // the barrel button means Select now, not "no snap"
+    CHECK_NEAR(r.doc.findPrimitive(2)->b.x, 40.0, 1e-9);
+    CHECK(!r.doc.constraints().empty());
 }
 
 TEST(Snap, ADraggedPieceNeverSnapsToItselfOrItsJoinedNeighbours) {

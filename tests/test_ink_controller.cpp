@@ -291,3 +291,109 @@ TEST(InkController, EraseToolErasesWithThePenTip) {
     r.stroke({{0, 40}, {10, 40}});
     CHECK_EQ(r.doc.size(), std::size_t(2));
 }
+
+// ---- The pen's barrel button: a Select-tool stroke whatever the tool ----
+
+namespace {
+
+Primitive barrelLine(PrimitiveId id, Vec2 a, Vec2 b) {
+    Primitive p = Primitive::line(a, b);
+    p.id = id;
+    return p;
+}
+
+void barrelStroke(Rig& r, std::initializer_list<Vec2> path, bool barrel = true) {
+    auto it = path.begin();
+    PenEvent d = r.ev(PenAction::Down, *it);
+    if (barrel) d.buttons = kButtonBarrel;
+    r.ink.handle(d);
+    for (++it; it != path.end(); ++it) {
+        PenEvent m = r.ev(PenAction::Move, *it);
+        if (barrel) m.buttons = kButtonBarrel;
+        r.ink.handle(m);
+    }
+    PenEvent u = r.ev(PenAction::Up, *(path.end() - 1));
+    if (barrel) u.buttons = kButtonBarrel;
+    r.ink.handle(u);
+    r.ink.takeChanges();
+}
+
+}  // namespace
+
+TEST(InkController, BarrelTapSelectsInsteadOfInking) {
+    Rig r;
+    r.ink.handleRadiusMm = 2.0;
+    r.doc.setGeometry({barrelLine(1, {0, 0}, {40, 0})}, {});
+    CHECK(r.ink.tool() == Tool::Draw);
+    barrelStroke(r, {{20, 0.5}});
+    CHECK(r.doc.strokes().empty());  // no ink
+    CHECK_EQ(r.ink.selectedPrimitive(), PrimitiveId(1));
+    CHECK(r.ink.tool() == Tool::Select);  // stays while something is selected (its bar works)
+    CHECK(r.ink.barrelSelecting());
+    // The plain tip on empty space: back to drawing, straight away.
+    r.stroke({{10, 20}, {20, 25}, {30, 20}});
+    CHECK(r.ink.tool() == Tool::Draw);
+    CHECK(!r.ink.barrelSelecting());
+    CHECK_EQ(r.ink.selectedPrimitive(), PrimitiveId(0));
+    CHECK_EQ(r.doc.strokes().size(), std::size_t(1));
+}
+
+TEST(InkController, BarrelTapOnNothingGoesStraightBack) {
+    Rig r;
+    r.ink.setTool(Tool::Erase);
+    barrelStroke(r, {{50, 50}});
+    CHECK(r.ink.tool() == Tool::Erase);  // nothing selected: the tool as it was
+    CHECK(r.doc.strokes().empty());
+}
+
+TEST(InkController, BarrelLassoSelectsStrokes) {
+    Rig r;
+    r.stroke({{10, 10}, {12, 11}, {14, 10}});
+    CHECK_EQ(r.doc.strokes().size(), std::size_t(1));
+    barrelStroke(r, {{0, 0}, {30, 0}, {30, 30}, {0, 30}, {0, 1}});
+    CHECK_EQ(r.doc.strokes().size(), std::size_t(1));  // the lasso isn't ink
+    CHECK_EQ(r.ink.selection().size(), std::size_t(1));
+    CHECK(r.ink.tool() == Tool::Select);
+}
+
+TEST(InkController, BarrelDragsAHandleAndSnapsAsUsual) {
+    Rig r;
+    r.ink.handleRadiusMm = 2.0;
+    r.ink.snapDrag = true;
+    r.doc.setGeometry({barrelLine(1, {0, 0}, {40, 0}), barrelLine(2, {0, 30}, {30, 30})}, {});
+    barrelStroke(r, {{15, 30.5}});  // select line 2
+    CHECK_EQ(r.ink.selectedPrimitive(), PrimitiveId(2));
+    barrelStroke(r, {{30, 30}, {35, 15}, {41, 1.5}});  // drag its end near line 1's end
+    const Primitive* l2 = r.doc.findPrimitive(2);
+    CHECK_NEAR(l2->b.x, 40.0, 1e-9);  // snapped (the barrel no longer turns snapping off)
+    CHECK_NEAR(l2->b.y, 0.0, 1e-9);
+    CHECK(r.doc.strokes().empty());
+    // Choosing a tool on purpose ends it.
+    r.ink.setTool(Tool::Select);
+    CHECK(!r.ink.barrelSelecting());
+    CHECK(r.ink.tool() == Tool::Select);
+}
+
+TEST(InkController, BarrelHoverShowsSelectAndTheEraserStillErases) {
+    Rig r;
+    PenEvent h = r.ev(PenAction::HoverEnter, {5, 5});
+    h.buttons = kButtonBarrel;
+    r.ink.handle(h);
+    CHECK(r.ink.shownTool() == Tool::Select);
+    CHECK(r.ink.tool() == Tool::Draw);
+    PenEvent h2 = r.ev(PenAction::Hover, {6, 5});
+    r.ink.handle(h2);
+    CHECK(r.ink.shownTool() == Tool::Draw);
+    // The eraser end (even with the barrel button reported) erases.
+    r.stroke({{0, 0}, {10, 0}});
+    CHECK_EQ(r.doc.strokes().size(), std::size_t(1));
+    PenEvent d = r.ev(PenAction::Down, {5, 0});
+    d.eraser = true;
+    d.buttons = kButtonBarrel;
+    r.ink.handle(d);
+    PenEvent u = r.ev(PenAction::Up, {5, 0});
+    u.eraser = true;
+    r.ink.handle(u);
+    CHECK(r.doc.strokes().empty());
+    CHECK(r.ink.tool() == Tool::Draw);
+}

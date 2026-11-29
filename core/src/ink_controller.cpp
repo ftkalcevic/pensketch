@@ -32,6 +32,11 @@ void InkController::updateState(const PenEvent& e, bool contact) {
     state_.hasTilt = e.hasTilt;
     state_.eraser = e.eraser;
     state_.buttons = e.buttons;
+    const bool barrel = e.kind == PointerKind::Pen && (e.buttons & kButtonBarrel) && !e.eraser;
+    if (barrel != barrelHeld_) {
+        barrelHeld_ = barrel;
+        changes_ |= kChangeSelection;  // the shown tool changed
+    }
     changes_ |= kChangePenState;
     if (e.eraser || mode_ == Mode::Erasing || tool_ == Tool::Erase) changes_ |= kChangeEraser;
 }
@@ -76,6 +81,10 @@ void InkController::handle(const PenEvent& e) {
         case PenAction::HoverLeave:
             if (e.kind == PointerKind::Pen) penInRange_ = false;
             if (mode_ != Mode::Idle) finish();
+            if (barrelHeld_) {
+                barrelHeld_ = false;
+                changes_ |= kChangeSelection;
+            }
             if (state_.eraser) changes_ |= kChangeEraser;
             state_.inRange = false;
             state_.inContact = false;
@@ -86,6 +95,7 @@ void InkController::handle(const PenEvent& e) {
             if (e.kind == PointerKind::Pen) penInRange_ = true;
             if (mode_ != Mode::Idle) finish();
             updateState(e, true);
+            barrelBegin(e);
             begin(e);
             break;
 
@@ -132,7 +142,7 @@ void InkController::begin(const PenEvent& e) {
         dragBeforeG_ = doc_.geometry();
         dragBeforeC_ = doc_.constraints();
         drag_.emplace(doc_.geometry(), doc_.constraints(), *h, e.pos);
-        drag_->setSnap(cont.snapMm, snapDrag && !(e.buttons & kButtonBarrel));
+        drag_->setSnap(cont.snapMm, snapDrag);
         changes_ |= kChangeSelection;
     } else if (tool_ == Tool::Select && renderedDimensionsAt(e.pos)) {
         // Press on a dimension's text: drag it (a tap selects it).
@@ -193,7 +203,6 @@ void InkController::extend(const PenEvent& e) {
         doc_.setTexts(std::move(t));
         changes_ |= kChangeDocument;
     } else if (mode_ == Mode::Dragging && drag_) {
-        drag_->setSnap(cont.snapMm, snapDrag && !(e.buttons & kButtonBarrel));  // the barrel button suspends it
         drag_->moveTo(e.pos);
         if (drag_->moved()) {
             doc_.setGeometry(drag_->geometry(), doc_.constraints());
@@ -524,6 +533,7 @@ void InkController::clear() {
 }
 
 void InkController::setTool(Tool t) {
+    barrelReturn_.reset();  // chosen on purpose: it stays
     if (t == tool_) return;
     cancel();
     pairFirstId_ = 0;
@@ -543,6 +553,39 @@ void InkController::setTool(Tool t) {
         selectedPieces_.clear();
     }
     changes_ |= kChangeSelection;
+}
+
+void InkController::barrelBegin(const PenEvent& e) {
+    if (e.kind != PointerKind::Pen || e.eraser) return;
+    if (e.buttons & kButtonBarrel) {
+        // The barrel button held as the tip touches: this stroke selects.
+        if (tool_ != Tool::Select && !(tool_ == Tool::Text && !writing_.empty())) {
+            barrelReturn_ = tool_;
+            tool_ = Tool::Select;
+            changes_ |= kChangeSelection;
+        }
+    } else if (barrelReturn_ && !onSomething(e.pos)) {
+        // Selected with the barrel, now the plain tip on empty space: back to
+        // the tool (drawing straight away), dropping the selection.
+        const Tool t = *barrelReturn_;
+        setTool(t);
+    }
+}
+
+bool InkController::somethingSelected() const {
+    return !selection_.empty() || selectedPrimitive_ || !selectedPieces_.empty() || selectedText_ ||
+           !lassoTexts_.empty() || selectedDimension_ || pairFirstId_ || dimensionRequest_ || editRequest_;
+}
+
+bool InkController::onSomething(Vec2 p) const {
+    return pairFirstId_ || handleAt(p) || renderedDimensionsAt(p) || hitTextAt(p) ||
+           hitPrimitive(doc_.geometry(), p, handleRadiusMm * 0.5);
+}
+
+void InkController::settleBarrel() {
+    // Selecting with the barrel, and nothing is selected any more (tapped
+    // empty space, deleted it...): back to the tool.
+    if (barrelReturn_ && mode_ == Mode::Idle && !somethingSelected()) setTool(*barrelReturn_);
 }
 
 bool InkController::isSelected(StrokeId id) const {
