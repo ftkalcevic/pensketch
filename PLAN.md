@@ -665,6 +665,11 @@ handwriting stays on screen until a guess is picked; typed text is 3.5 mm.
   types `pairDistance` and `angle`, solved with both shapes; conflicts
   refused as before. Later: writing a dimension straight onto the sketch.
 
+- **Full screen** (Frank): a View button (and F11) fills the monitor, over
+  the taskbar, with no title bar or menu; the ribbon stays, and the button
+  (now "Exit full") puts the window back as it was, maximised or not. Esc
+  doesn't leave it. Not remembered between runs.
+
 Not yet: picking writing out of a mixed sketch automatically (InkAnalyzer),
 rotated text, dimensions, and (Frank, later) a slider or spinner for the
 text size alongside the size list.

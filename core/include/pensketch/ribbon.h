@@ -85,6 +85,8 @@ public:
     // Changes a button's label (e.g. to show the current font); call layout() after.
     // Returns true if it changed.
     bool setLabel(int command, const std::string& label);
+    // Changes a button's icon (a toggle that shows its other state). True if it changed.
+    bool setGlyph(int command, const std::string& glyph);
 
     // The button under p (an index into buttons()), or -1.
     int hitTest(Vec2 p) const;

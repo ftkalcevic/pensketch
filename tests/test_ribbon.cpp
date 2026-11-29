@@ -159,3 +159,38 @@ TEST(Ribbon, DrawsIconsLabelsAndCaptions) {
     CHECK_EQ(compact.texts.size(), std::size_t(9));  // icons only
     CHECK(compact.rects > 0);                        // the background (through fillPolygon by default)
 }
+
+TEST(Ribbon, AToggleShowsItsOtherState) {
+    // A toggle such as Full screen: checked when on, with its own label and icon.
+    Ribbon r(sampleGroups());
+    r.layout(1200, 96);
+    CHECK(r.setLabel(7, "Exit full"));
+    CHECK(r.setGlyph(7, "z"));
+    CHECK(!r.setGlyph(7, "z"));  // no change
+    r.layout(1200, 96);
+    bool found = false;
+    for (const auto& g : r.groups())
+        for (const auto& b : g.buttons)
+            if (b.command == 7) {
+                found = true;
+                CHECK_EQ(b.label, std::string("Exit full"));
+                CHECK_EQ(b.glyph, std::string("z"));
+            }
+    CHECK(found);
+    // Pressing it runs the same command either way; the state comes from the app.
+    const auto state = [](int cmd) {
+        RibbonButtonState s;
+        s.checked = cmd == 7;
+        return s;
+    };
+    int flat = -1;
+    for (std::size_t i = 0; i < r.buttons().size(); ++i)
+        if (r.button(static_cast<int>(i)).command == 7) flat = static_cast<int>(i);
+    CHECK(flat >= 0);
+    const Rect box = r.buttons()[static_cast<std::size_t>(flat)].box;
+    const Vec2 c{0.5 * (box.minX + box.maxX), 0.5 * (box.minY + box.maxY)};
+    r.press(c);
+    const auto cmd = r.release(c, state);
+    CHECK(cmd.has_value() && *cmd == 7);
+    CHECK(r.setLabel(7, "Geometry") && r.setGlyph(7, "g"));  // and back
+}

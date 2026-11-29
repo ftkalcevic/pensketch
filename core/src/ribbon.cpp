@@ -198,4 +198,15 @@ bool Ribbon::setLabel(int command, const std::string& label) {
     return changed;
 }
 
+bool Ribbon::setGlyph(int command, const std::string& glyph) {
+    bool changed = false;
+    for (auto& g : groups_)
+        for (auto& b : g.buttons)
+            if (b.command == command && b.glyph != glyph) {
+                b.glyph = glyph;
+                changed = true;
+            }
+    return changed;
+}
+
 }  // namespace pensketch

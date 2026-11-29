@@ -99,6 +99,11 @@ private:
 
     HWND hwnd_ = nullptr;
     HMENU menu_ = nullptr;
+    void toggleFullScreen();
+    void fitFullScreen();
+    bool fullScreen_ = false;
+    WINDOWPLACEMENT savedPlacement_{};
+    LONG_PTR savedStyle_ = 0;
     HACCEL accel_ = nullptr;
 
     Document doc_;

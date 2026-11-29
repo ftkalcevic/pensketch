@@ -54,6 +54,7 @@ enum CommandId : int {
     kCmdZoomOut,
     kCmdScreenSize = 500,
     kCmdScreenInfo,
+    kCmdFullScreen,
     kCmdAutoJoin,
     kCmdPieceLineArc = 600,
     kCmdPieceMerge,
@@ -132,6 +133,7 @@ HMENU buildMenu() {
 
     HMENU view = CreatePopupMenu();
     AppendMenuW(view, MF_STRING, kCmdReadout, L"Pen &readout\tF2");
+    AppendMenuW(view, MF_STRING, kCmdFullScreen, L"&Full screen\tF11");
     AppendMenuW(view, MF_STRING, kCmdZoomIn, L"Zoom &in\tCtrl+=");
     AppendMenuW(view, MF_STRING, kCmdZoomOut, L"Zoom &out\tCtrl+-");
     AppendMenuW(view, MF_STRING, kCmdResetView, L"&Reset zoom\tCtrl+0");
@@ -215,6 +217,7 @@ HACCEL buildAccelerators() {
         {FCONTROL | FSHIFT | FVIRTKEY, 'Z', kCmdRedo},
         {FCONTROL | FVIRTKEY, VK_DELETE, kCmdClear},
         {FVIRTKEY, VK_F2, kCmdReadout},
+        {FVIRTKEY, VK_F11, kCmdFullScreen},
         {FVIRTKEY, VK_F1, kCmdHelp},
         {FCONTROL | FVIRTKEY, 'B', kCmdBold},
         {FCONTROL | FVIRTKEY, 'D', kCmdDimension},
@@ -281,7 +284,8 @@ std::vector<RibbonGroup> buildRibbonGroups() {
                   {kCmdShowConstraints, "Labels", glyph(0xE8EC)},
                   {kCmdZoomIn, "Zoom in", glyph(0xE8A3)},
                   {kCmdZoomOut, "Zoom out", glyph(0xE71F)},
-                  {kCmdResetView, "100%", glyph(0xE9A6)}}},
+                  {kCmdResetView, "100%", glyph(0xE9A6)},
+                  {kCmdFullScreen, "Full screen", glyph(0xE740)}}},
         {"Options", {{kCmdAutoJoin, "Auto join", glyph(0xE71B)},
                      {kCmdSnap, "Snap", glyph(0xE7C9)},
                      {kCmdTouchDraws, "Fingers draw", glyph(0xE815)},
@@ -393,6 +397,7 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
             // Moved to another monitor at the same DPI, or the display changed:
             // its physical size may differ.
             const HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+            if (fullScreen_ && msg == WM_DISPLAYCHANGE) fitFullScreen();  // resolution changed: fill it again
             if (msg == WM_DISPLAYCHANGE || mon != monitor_) {
                 monitor_ = mon;
                 applyDpiSizes();
@@ -410,6 +415,10 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
             applyDpiSizes();
             layoutRibbon();
             canvas_.invalidateCache();
+            if (fullScreen_) {
+                fitFullScreen();  // full screen stays the whole monitor
+                return 0;
+            }
             const RECT* r = reinterpret_cast<const RECT*>(lp);
             SetWindowPos(hwnd_, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
                          SWP_NOZORDER | SWP_NOACTIVATE);
@@ -970,6 +979,7 @@ void MainWindow::onCommand(int id) {
         case kCmdPointAdd:
             if (ink_.addControlPoint()) status_ = L"Added a control point (the shape is kept).";
             break;
+        case kCmdFullScreen: toggleFullScreen(); break;
         case kCmdScreenInfo:
             applyDpiSizes();  // fresh facts, in case monitors changed
             showScreenInfo(hwnd_, screenInfoReport(hwnd_, display_, settings_));
@@ -1426,6 +1436,44 @@ void MainWindow::enterDimension(const InkController::DimensionRequest& r) {
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
+// Full screen: no caption, borders or menu bar, covering the whole monitor
+// (the ribbon stays, so the same button comes back). Again: the window as it
+// was (size, place, maximised or not).
+void MainWindow::toggleFullScreen() {
+    if (!fullScreen_) {
+        savedPlacement_.length = sizeof savedPlacement_;
+        GetWindowPlacement(hwnd_, &savedPlacement_);
+        savedStyle_ = GetWindowLongPtrW(hwnd_, GWL_STYLE);
+        fullScreen_ = true;
+        SetMenu(hwnd_, nullptr);
+        SetWindowLongPtrW(hwnd_, GWL_STYLE,
+                          (savedStyle_ & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW)) | WS_POPUP);
+        fitFullScreen();
+    } else {
+        fullScreen_ = false;
+        SetWindowLongPtrW(hwnd_, GWL_STYLE, savedStyle_);
+        SetMenu(hwnd_, menu_);
+        SetWindowPlacement(hwnd_, &savedPlacement_);
+        SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    }
+    // The button shows the way back while full screen.
+    ribbon_.setLabel(kCmdFullScreen, fullScreen_ ? "Exit full" : "Full screen");
+    ribbon_.setGlyph(kCmdFullScreen, glyph(fullScreen_ ? 0xE73F : 0xE740));
+    layoutRibbon();
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+// Covers the whole monitor the window is on, taskbar included.
+void MainWindow::fitFullScreen() {
+    MONITORINFO mi{};
+    mi.cbSize = sizeof mi;
+    GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &mi);
+    const RECT& r = mi.rcMonitor;
+    SetWindowPos(hwnd_, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                 SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+}
+
 void MainWindow::updateMenu() {
     updateTextControls();
     if (!menu_) return;
@@ -1435,7 +1483,7 @@ void MainWindow::updateMenu() {
                                  kCmdAccept,     kCmdRejectAll,   kCmdPieceLineArc,    kCmdPieceMerge,
                                  kCmdPieceUnconstrain, kCmdPieceDelete, kCmdPieceToSpline, kCmdSnap,
                                  kCmdPointAdd,   kCmdPointDelete, kCmdToolText, kCmdStrokesToText, kCmdBold,
-                                 kCmdItalic,     kCmdDimension, kCmdDimTo};
+                                 kCmdItalic,     kCmdDimension, kCmdDimTo, kCmdFullScreen};
     for (int id : kItems) {
         const RibbonButtonState st = commandState(id);
         EnableMenuItem(menu_, static_cast<UINT>(id), MF_BYCOMMAND | (st.enabled ? MF_ENABLED : MF_GRAYED));
@@ -1491,6 +1539,7 @@ RibbonButtonState MainWindow::commandState(int id) const {
         case kCmdBold: st.checked = ink_.currentTextStyle().bold; break;
         case kCmdDimension: st.enabled = ink_.canDimensionSelected(); break;
         case kCmdDimTo: st.enabled = ink_.canStartPairDimension(); break;
+        case kCmdFullScreen: st.checked = fullScreen_; break;
         case kCmdDimDriven:
             for (const auto& c : doc_.constraints())
                 if (c.id == ink_.selectedDimension()) st.checked = c.driven;
