@@ -273,6 +273,34 @@ IDWriteTextFormat* D2DCanvas::centredFormat(Font font, float size) {
     return f;
 }
 
+void D2DCanvas::drawTextLeft(const Rect& box, const std::string& text, double sizePx, const Color& color) {
+    if (!current_ || !dwrite_ || text.empty() || box.empty() || sizePx < 1.0) return;
+    // Its own cached formats (font key 9), left-aligned and top-aligned.
+    const auto key = std::make_pair(9, static_cast<int>(sizePx * 4.0 + 0.5));
+    IDWriteTextFormat* f = nullptr;
+    auto it = centredFormats_.find(key);
+    if (it != centredFormats_.end()) {
+        f = it->second;
+    } else {
+        if (FAILED(dwrite_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                                             DWRITE_FONT_STRETCH_NORMAL, static_cast<float>(sizePx), L"", &f)))
+            return;
+        f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+        f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        centredFormats_[key] = f;
+    }
+    const int n = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    std::wstring w(static_cast<std::size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), w.data(), n);
+    setBrush(color);
+    current_->DrawText(w.c_str(), static_cast<UINT32>(w.size()), f,
+                       D2D1::RectF(static_cast<float>(box.minX), static_cast<float>(box.minY),
+                                   static_cast<float>(box.maxX) + static_cast<float>(sizePx) * 20.f,
+                                   static_cast<float>(box.maxY) + static_cast<float>(sizePx)),
+                       currentBrush_, D2D1_DRAW_TEXT_OPTIONS_NONE);
+}
+
 void D2DCanvas::drawText(const Rect& box, const std::string& text, double sizePx, const Color& color, Font font) {
     if (!current_ || !dwrite_ || text.empty() || box.empty()) return;
     IDWriteTextFormat* f = centredFormat(font, static_cast<float>(sizePx));

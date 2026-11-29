@@ -33,12 +33,14 @@ void EraseStrokesCommand::revert(Document& doc) {
 void ClearCommand::apply(Document& doc) {
     savedGeometry_ = doc.geometry();
     savedConstraints_ = doc.constraints();
+    savedTexts_ = doc.texts();
     saved_ = doc.takeAll();
 }
 
 void ClearCommand::revert(Document& doc) {
     doc.replaceAll(saved_);
     doc.setGeometry(savedGeometry_, savedConstraints_);
+    doc.setTexts(savedTexts_);
     saved_.clear();
 }
 

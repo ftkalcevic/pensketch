@@ -1,6 +1,8 @@
 #include "main_window.h"
 
+#include <commctrl.h>
 #include <commdlg.h>
+#include <shellapi.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -62,7 +64,26 @@ enum CommandId : int {
     kCmdSnap,
     kCmdPointDelete,
     kCmdPointAdd,
+    kCmdToolText = 700,
+    kCmdTextDone,
+    kCmdTextCand0,
+    kCmdTextCand1,
+    kCmdTextCand2,
+    kCmdTextCand3,
+    kCmdTextCand4,
+    kCmdTextInk,
+    kCmdTextCancel,
+    kCmdTextEdit,
+    kCmdTextToInk,
+    kCmdTextDelete,
+    kCmdTextKeyboard,
+    kCmdStrokesToText,
+    kCmdHandwritingTest,
+    kCmdHelp = 800,
+    kCmdAbout,
 };
+
+constexpr wchar_t kHelpUrl[] = L"https://ftkalcevic.github.io/pensketch/help.html";
 
 constexpr UINT_PTR kReadoutTimer = 1;
 
@@ -113,6 +134,8 @@ HMENU buildMenu() {
     AppendMenuW(sketch, MF_STRING, kCmdToolDraw, L"&Draw\tD");
     AppendMenuW(sketch, MF_STRING, kCmdToolSelect, L"&Select (lasso or tap)\tS");
     AppendMenuW(sketch, MF_STRING, kCmdToolErase, L"&Erase\tE");
+    AppendMenuW(sketch, MF_STRING, kCmdToolText, L"&Text (write or tap to type)\tT");
+    AppendMenuW(sketch, MF_STRING, kCmdStrokesToText, L"Selected strokes: to te&xt");
     AppendMenuW(sketch, MF_STRING, kCmdSelectAll, L"Select &all\tCtrl+A");
     AppendMenuW(sketch, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(sketch, MF_STRING, kCmdCleanUp, L"&Clean up into geometry\tC");
@@ -138,6 +161,11 @@ HMENU buildMenu() {
     AppendMenuW(options, MF_STRING, kCmdSnap, L"S&nap while dragging (barrel button suspends)");
     AppendMenuW(options, MF_STRING, kCmdScreenSize, L"&Screen size...");
     AppendMenuW(options, MF_STRING, kCmdScreenInfo, L"Screen &info...");
+    AppendMenuW(options, MF_STRING, kCmdHandwritingTest, L"&Handwriting test (selected strokes)...");
+
+    HMENU help = CreatePopupMenu();
+    AppendMenuW(help, MF_STRING, kCmdHelp, L"&User guide\tF1");
+    AppendMenuW(help, MF_STRING, kCmdAbout, L"&About PenSketch");
 
     HMENU bar = CreateMenu();
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"&File");
@@ -145,6 +173,7 @@ HMENU buildMenu() {
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(sketch), L"&Sketch");
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(view), L"&View");
     AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(options), L"&Options");
+    AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(help), L"&Help");
     return bar;
 }
 
@@ -159,12 +188,14 @@ HACCEL buildAccelerators() {
         {FCONTROL | FSHIFT | FVIRTKEY, 'Z', kCmdRedo},
         {FCONTROL | FVIRTKEY, VK_DELETE, kCmdClear},
         {FVIRTKEY, VK_F2, kCmdReadout},
+        {FVIRTKEY, VK_F1, kCmdHelp},
         {FCONTROL | FVIRTKEY, '0', kCmdResetView},
         {FVIRTKEY, VK_OEM_4, kCmdThinner},  // [
         {FVIRTKEY, VK_OEM_6, kCmdThicker},  // ]
         {FVIRTKEY, 'D', kCmdToolDraw},
         {FVIRTKEY, 'S', kCmdToolSelect},
         {FVIRTKEY, 'E', kCmdToolErase},
+        {FVIRTKEY, 'T', kCmdToolText},
         {FCONTROL | FVIRTKEY, VK_OEM_PLUS, kCmdZoomIn},
         {FCONTROL | FVIRTKEY, VK_ADD, kCmdZoomIn},
         {FCONTROL | FVIRTKEY, VK_OEM_MINUS, kCmdZoomOut},
@@ -205,6 +236,7 @@ std::vector<RibbonGroup> buildRibbonGroups() {
         {"Tools", {{kCmdToolDraw, "Draw", glyph(0xE70F)},
                    {kCmdToolSelect, "Select", glyph(0xEF20)},
                    {kCmdToolErase, "Erase", glyph(0xE75C)},
+                   {kCmdToolText, "Text", glyph(0xE8D2)},
                    {kCmdSelectAll, "Select all", glyph(0xE8B3)}}},
         {"Sketch", {{kCmdCleanUp, "Clean up", glyph(0xEB3C)},
                     {kCmdAccept, "Accept", glyph(0xE8FB)},
@@ -222,6 +254,7 @@ std::vector<RibbonGroup> buildRibbonGroups() {
                      {kCmdReadout, "Readout", glyph(0xE9D9)},
                      {kCmdScreenSize, "Screen size", glyph(0xE7F4)},
                      {kCmdScreenInfo, "Screen info", glyph(0xE946)}}},
+        {"Help", {{kCmdHelp, "Help", glyph(0xE897)}}},
     };
 }
 
@@ -276,6 +309,7 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CREATE: {
             input_ = std::make_unique<PointerInput>(hwnd_);
             settings_ = loadSettings();
+            ink_.recognizer = &recognizer_;
             const UINT dpi = GetDpiForWindow(hwnd_);
             view_.setDpi(dpi);
             if (!canvas_.init(hwnd_)) {
@@ -357,7 +391,18 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
             break;
 
         case WM_TIMER:
-            if (wp == kReadoutTimer && showReadout_) InvalidateRect(hwnd_, nullptr, FALSE);
+            if (wp == kReadoutTimer) {
+                // Handwriting in the Text tool is recognized after a pause.
+                if (ink_.tick(input_ ? input_->nowMs() : 0.0)) {
+                    afterChange();
+                    updateMenu();
+                }
+                if (showReadout_) InvalidateRect(hwnd_, nullptr, FALSE);
+            }
+            return 0;
+
+        case WM_APP + 1:  // the text box finished (wParam: 1 keep, 0 cancel)
+            closeTextEdit(wp != 0);
             return 0;
 
         case WM_ERASEBKGND:
@@ -461,6 +506,7 @@ void MainWindow::deliver(const std::vector<PenEvent>& events) {
 }
 
 void MainWindow::afterChange() {
+    if (auto r = ink_.takeTextEditRequest()) openTextEdit(*r);
     const unsigned changes = ink_.takeChanges();
     if (changes & kChangeDocument) updateTitle();
     if (changes & kChangeSelection) canvas_.invalidateCache();  // selection colours are in the cache
@@ -509,6 +555,52 @@ void MainWindow::syncInkScale() {
 }
 
 void MainWindow::layoutActionBar() {
+    RECT crc;
+    GetClientRect(hwnd_, &crc);
+    Rect view;
+    view.add({0, ribbon_.height()});
+    view.add({static_cast<double>(crc.right), static_cast<double>(crc.bottom)});
+    const double btnPx = std::max(52.0 * view_.dpi() / 96.0, 11.0 * display_.pxPerMm);
+    auto screenRect = [&](const Rect& d) {
+        Rect s;
+        s.add(view_.toScreen({d.minX, d.minY}));
+        s.add(view_.toScreen({d.maxX, d.maxY}));
+        return s;
+    };
+    // Handwriting in the Text tool: Done, then the guesses to pick from.
+    if (ink_.writingPending() && !ink_.dragging()) {
+        std::vector<RibbonButton> b;
+        if (!ink_.writingRecognized()) {
+            b.push_back({kCmdTextDone, "Done", glyph(0xE8FB)});
+        } else {
+            const auto& c = ink_.candidates();
+            for (std::size_t i = 0; i < c.size() && i < 5; ++i) b.push_back({kCmdTextCand0 + static_cast<int>(i), c[i], ""});
+            if (c.empty()) b.push_back({kCmdTextDone, "Not read", glyph(0xE783)});
+            b.push_back({kCmdTextInk, "Keep ink", glyph(0xEDC6)});
+        }
+        b.push_back({kCmdTextCancel, "Cancel", glyph(0xE711)});
+        bar_.setButtons(std::move(b));
+        bar_.layout(screenRect(inkBounds(ink_.writing())).inflated(6.0), btnPx, view);
+        return;
+    }
+    // A selected text.
+    if (const TextItem* t = doc_.findText(ink_.selectedText()); t && ink_.tool() == Tool::Select && !ink_.dragging()) {
+        bar_.setButtons({{kCmdTextEdit, "Edit", glyph(0xE70F)},
+                         {kCmdTextToInk, "To ink", glyph(0xEDC6)},
+                         {kCmdTextDelete, "Delete", glyph(0xE74D)}});
+        bar_.layout(screenRect(ink_.textBox(*t)).inflated(6.0), btnPx, view);
+        return;
+    }
+    // Strokes picked with the lasso (and no pieces): they can become text.
+    if (ink_.tool() == Tool::Select && !ink_.selection().empty() && ink_.selectedPieces().empty() &&
+        !ink_.selectedPrimitive() && !ink_.dragging()) {
+        Rect r;
+        for (const auto& s : doc_.strokes())
+            if (ink_.isSelected(s.id)) r.addRect(s.bounds());
+        bar_.setButtons({{kCmdStrokesToText, "To text", glyph(0xE8D2)}, {kCmdCleanUp, "Clean up", glyph(0xEB3C)}});
+        bar_.layout(screenRect(r).inflated(6.0), btnPx, view);
+        return;
+    }
     const Primitive* p = doc_.findPrimitive(ink_.selectedPrimitive());
     const bool group = ink_.selectedPieces().size() >= 2;
     if ((!p && !group) || ink_.tool() != Tool::Select || ink_.dragging() || renderer_.mode == DisplayMode::Ink) {
@@ -645,6 +737,14 @@ void MainWindow::onPaint() {
     if (canvas_.beginFrame(kPaper)) {
         if (const Stroke* s = ink_.activeStroke()) renderer_.drawStroke(canvas_, *s, view_);
         renderer_.drawLasso(canvas_, ink_.lasso(), view_);
+        // Handwriting waiting to be read as text, and a selected text's box.
+        for (const auto& s : ink_.writing()) renderer_.drawStroke(canvas_, s, view_, Color{0.1f, 0.25f, 0.7f, 1.f});
+        if (const TextItem* t = doc_.findText(ink_.selectedText())) {
+            const Rect b = ink_.textBox(*t).inflated(0.8);
+            std::vector<Vec2> box{view_.toScreen({b.minX, b.minY}), view_.toScreen({b.maxX, b.minY}),
+                                  view_.toScreen({b.maxX, b.maxY}), view_.toScreen({b.minX, b.maxY})};
+            canvas_.strokeDashedPolyline(box, renderer_.selectionColor, 1.5, true);
+        }
         if (!ink_.suggestions().empty()) {
             // What Enter would give, as a lighter dashed line, under the labels.
             const auto& preview = ink_.preview();
@@ -710,7 +810,7 @@ std::wstring MainWindow::readoutText() {
     for (const auto& sg : ink_.suggestions()) accepted += sg.accepted ? 1 : 0;
     wchar_t line3[256];
     std::swprintf(line3, 256, L"%ls tool   %zu selected   %zu lines/arcs/circles   %zu constraints",
-                  ink_.tool() == Tool::Draw ? L"Draw" : ink_.tool() == Tool::Select ? L"Select" : L"Erase",
+                  ink_.tool() == Tool::Draw ? L"Draw" : ink_.tool() == Tool::Select ? L"Select" : ink_.tool() == Tool::Text ? L"Text" : L"Erase",
                   ink_.selection().size(),
                   doc_.geometry().size(), doc_.constraints().size());
     std::wstring text = std::wstring(line1) + L"\n" + line2 + L"\n" + line3 + L"\n" + screenText();
@@ -809,7 +909,49 @@ void MainWindow::onCommand(int id) {
             }
             break;
         }
+        case kCmdToolText:
+            ink_.setTool(Tool::Text);
+            status_ = L"Text: write with the pen (read after a 1 s pause, or tap Done), or tap an empty spot to type.";
+            break;
+        case kCmdTextDone:
+            ink_.recognizeWriting();
+            if (ink_.candidates().empty()) status_ = L"Couldn't read that. Keep it as ink, or cancel and write it again.";
+            break;
+        case kCmdTextCand0:
+        case kCmdTextCand1:
+        case kCmdTextCand2:
+        case kCmdTextCand3:
+        case kCmdTextCand4:
+            if (ink_.acceptWriting(static_cast<std::size_t>(id - kCmdTextCand0))) status_ = L"Text added (To ink brings the handwriting back).";
+            break;
+        case kCmdTextInk: ink_.writingToInk(); break;
+        case kCmdTextCancel: ink_.cancelWriting(); break;
+        case kCmdTextEdit:
+            if (const TextItem* t = doc_.findText(ink_.selectedText()))
+                openTextEdit({ink_.textAnchor(*t), t->id});
+            break;
+        case kCmdTextToInk:
+            if (!ink_.textToInk(ink_.selectedText())) status_ = L"That text was typed: there is no handwriting to go back to.";
+            break;
+        case kCmdTextDelete: ink_.deleteText(ink_.selectedText()); break;
+        case kCmdStrokesToText:
+            status_ = ink_.lassoToText() ? L"Pick what it says, or keep it as ink."
+                                         : L"Lasso some strokes (not ones already cleaned up) first.";
+            break;
+        case kCmdHandwritingTest: handwritingTest(); break;
+        case kCmdHelp: openHelp(); break;
+        case kCmdAbout:
+            MessageBoxW(hwnd_,
+                        L"PenSketch\n\nSketch mechanical designs with a pen, then carry them into Alibre Design.\n"
+                        L"Source and user guide: https://github.com/ftkalcevic/pensketch\n\nF1 opens the user guide.",
+                        L"About PenSketch", MB_ICONINFORMATION);
+            break;
         case kCmdAccept:
+            if (ink_.writingPending()) {  // Enter takes the best guess (reading it first if need be)
+                if (!ink_.writingRecognized()) ink_.recognizeWriting();
+                ink_.acceptWriting(0);
+                break;
+            }
             if (!ink_.suggestions().empty()) {
                 const int n = ink_.acceptSuggestions();
                 status_ = n == 0 ? L"No suggestions were switched on."
@@ -857,7 +999,9 @@ void MainWindow::onCommand(int id) {
         }
         case kCmdPieceDelete:
             // With a spline's control point picked, Del deletes that point.
-            if (ink_.canDeleteControlPoint()) {
+            if (ink_.selectedText()) {
+                ink_.deleteText(ink_.selectedText());
+            } else if (ink_.canDeleteControlPoint()) {
                 ink_.deleteControlPoint();
                 status_ = L"Deleted the control point; the curve was smoothed with one fewer.";
             } else if (ink_.deleteSelectedPrimitive()) {
@@ -865,7 +1009,8 @@ void MainWindow::onCommand(int id) {
             }
             break;
         case kCmdEscape:
-            if (!ink_.suggestions().empty()) ink_.dismissSuggestions();
+            if (ink_.writingPending()) ink_.cancelWriting();
+            else if (!ink_.suggestions().empty()) ink_.dismissSuggestions();
             else if (!ink_.selection().empty() || ink_.selectedPrimitive()) ink_.clearSelection();
             else ink_.setTool(Tool::Draw);
             break;
@@ -873,6 +1018,110 @@ void MainWindow::onCommand(int id) {
     afterChange();
     updateMenu();
     InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void MainWindow::openTextEdit(const InkController::TextEditRequest& r) {
+    if (textEdit_) closeTextEdit(true);
+    textEditFor_ = r;
+    const TextItem* existing = r.edit ? doc_.findText(r.edit) : nullptr;
+    const double heightMm = existing ? existing->heightMm : ink_.textHeightMm;
+    const double hPx = std::max(18.0, view_.lengthToScreen(heightMm));
+    const Vec2 at = view_.toScreen(r.at);
+    const double s = view_.dpi() / 96.0;
+    if (textEditFont_) DeleteObject(textEditFont_);
+    textEditFont_ = CreateFontW(-static_cast<int>(hPx * 0.78), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+    textEdit_ = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
+                                static_cast<int>(at.x) - 3, static_cast<int>(at.y) - 3,
+                                static_cast<int>(std::max(320.0 * s, hPx * 14)), static_cast<int>(hPx + 10), hwnd_,
+                                nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!textEdit_) return;
+    SendMessageW(textEdit_, WM_SETFONT, reinterpret_cast<WPARAM>(textEditFont_), TRUE);
+    if (existing) {
+        SetWindowTextW(textEdit_, widenUtf8(existing->text).c_str());
+        SendMessageW(textEdit_, EM_SETSEL, 0, -1);
+    }
+    SetWindowSubclass(textEdit_, &MainWindow::textEditProc, 1, reinterpret_cast<DWORD_PTR>(this));
+    SetFocus(textEdit_);
+    showTouchKeyboard(hwnd_);  // the on-screen keyboard (Windows 11 may show it by itself for pen and touch)
+    status_ = L"Type the text: Enter keeps it, Esc cancels.";
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+LRESULT CALLBACK MainWindow::textEditProc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR ref) {
+    auto* self = reinterpret_cast<MainWindow*>(ref);
+    switch (msg) {
+        case WM_KEYDOWN:
+            if (wp == VK_RETURN || wp == VK_ESCAPE) {
+                PostMessageW(self->hwnd_, WM_APP + 1, wp == VK_RETURN ? 1 : 0, 0);
+                return 0;
+            }
+            break;
+        case WM_CHAR:
+            if (wp == L'\r' || wp == 27) return 0;  // no beep
+            break;
+        case WM_KILLFOCUS:
+            PostMessageW(self->hwnd_, WM_APP + 1, 1, 0);  // tapping elsewhere keeps it
+            break;
+    }
+    return DefSubclassProc(h, msg, wp, lp);
+}
+
+void MainWindow::closeTextEdit(bool commit) {
+    if (!textEdit_) return;
+    HWND e = textEdit_;
+    textEdit_ = nullptr;  // first: destroying it sends a kill-focus that comes back here
+    const int n = GetWindowTextLengthW(e);
+    std::wstring w(static_cast<std::size_t>(n) + 1, L'\0');
+    GetWindowTextW(e, w.data(), n + 1);
+    w.resize(static_cast<std::size_t>(n));
+    RemoveWindowSubclass(e, &MainWindow::textEditProc, 1);
+    DestroyWindow(e);
+    SetFocus(hwnd_);
+    if (commit) {
+        const std::string text = narrowUtf8(w);
+        if (textEditFor_.edit) ink_.setTextString(textEditFor_.edit, text);
+        else if (!text.empty()) ink_.addText(textEditFor_.at, text);
+    }
+    status_.clear();
+    afterChange();
+    updateMenu();
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void MainWindow::openHelp() {
+    // The copy next to the program (the build puts it there), else the one in
+    // the source tree above it, else the online copy.
+    wchar_t exe[MAX_PATH] = L"";
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::filesystem::path dir = std::filesystem::path(exe).parent_path();
+    std::filesystem::path found;
+    std::error_code ec;
+    if (std::filesystem::exists(dir / L"help" / L"help.html", ec)) found = dir / L"help" / L"help.html";
+    for (std::filesystem::path d = dir; found.empty() && !d.empty() && d != d.root_path(); d = d.parent_path())
+        if (std::filesystem::exists(d / L"docs" / L"help.html", ec)) found = d / L"docs" / L"help.html";
+    const std::wstring target = found.empty() ? std::wstring(kHelpUrl) : found.wstring();
+    const auto r = reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd_, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+    if (r <= 32) {
+        const std::wstring msg = L"Couldn't open the user guide:\n" + target;
+        MessageBoxW(hwnd_, msg.c_str(), kAppName, MB_ICONWARNING);
+    }
+}
+
+void MainWindow::handwritingTest() {
+    // The selected strokes, or the handwriting being written, or every stroke not cleaned up.
+    std::vector<Stroke> strokes = ink_.writing();
+    if (strokes.empty())
+        for (const auto& s : doc_.strokes())
+            if (ink_.isSelected(s.id)) strokes.push_back(s);
+    if (strokes.empty())
+        for (const auto& s : doc_.strokes())
+            if (!doc_.isConverted(s.id)) strokes.push_back(s);
+    if (strokes.empty()) {
+        MessageBoxW(hwnd_, L"Write something first (Text tool, or lasso some strokes).", kAppName, MB_ICONINFORMATION);
+        return;
+    }
+    showScreenInfo(hwnd_, recognizerTrialReport(strokes));
 }
 
 void MainWindow::screenSizeDialog() {
@@ -909,7 +1158,7 @@ void MainWindow::updateMenu() {
                                  kCmdShowConstraints, kCmdToolDraw, kCmdToolSelect,    kCmdToolErase,
                                  kCmdAccept,     kCmdRejectAll,   kCmdPieceLineArc,    kCmdPieceMerge,
                                  kCmdPieceUnconstrain, kCmdPieceDelete, kCmdPieceToSpline, kCmdSnap,
-                                 kCmdPointAdd,   kCmdPointDelete};
+                                 kCmdPointAdd,   kCmdPointDelete, kCmdToolText, kCmdStrokesToText};
     for (int id : kItems) {
         const RibbonButtonState st = commandState(id);
         EnableMenuItem(menu_, static_cast<UINT>(id), MF_BYCOMMAND | (st.enabled ? MF_ENABLED : MF_GRAYED));
@@ -961,6 +1210,13 @@ RibbonButtonState MainWindow::commandState(int id) const {
         case kCmdToolDraw: st.checked = ink_.tool() == Tool::Draw; break;
         case kCmdToolSelect: st.checked = ink_.tool() == Tool::Select; break;
         case kCmdToolErase: st.checked = ink_.tool() == Tool::Erase; break;
+        case kCmdToolText: st.checked = ink_.tool() == Tool::Text; break;
+        case kCmdTextToInk: {
+            const TextItem* t = doc_.findText(ink_.selectedText());
+            st.enabled = t && !t->ink.empty();
+            break;
+        }
+        case kCmdStrokesToText: st.enabled = !ink_.selection().empty(); break;
         default: break;
     }
     return st;

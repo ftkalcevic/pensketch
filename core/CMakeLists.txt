@@ -25,6 +25,8 @@ add_library(pensketch_core STATIC
   src/edit_shape.cpp
   src/action_bar.cpp
   src/spline.cpp
+  src/text.cpp
+  src/ink_text.cpp
 )
 target_include_directories(pensketch_core PUBLIC include)
 target_compile_features(pensketch_core PUBLIC cxx_std_17)

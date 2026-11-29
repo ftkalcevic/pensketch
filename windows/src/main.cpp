@@ -23,7 +23,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-        if (!TranslateAcceleratorW(window.hwnd(), window.accelerators(), &msg)) {
+        // While a text box is open, keys are typing, not shortcuts.
+        if (window.isEditingText() || !TranslateAcceleratorW(window.hwnd(), window.accelerators(), &msg)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

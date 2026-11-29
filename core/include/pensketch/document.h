@@ -11,6 +11,7 @@
 #include "pensketch/constraints.h"
 #include "pensketch/primitive.h"
 #include "pensketch/stroke.h"
+#include "pensketch/text.h"
 
 namespace pensketch {
 
@@ -62,6 +63,13 @@ public:
     PrimitiveId newPrimitiveId() { return nextPrimitiveId_++; }
     ConstraintId newConstraintId() { return nextConstraintId_++; }
 
+    // ---- Text ----
+    const std::vector<TextItem>& texts() const { return texts_; }
+    const TextItem* findText(TextId id) const;
+    // Replaces all text items. Zero ids are assigned.
+    void setTexts(std::vector<TextItem> texts);
+    TextId newTextId() { return nextTextId_++; }
+
     // True when some geometry was fitted from this stroke.
     bool isConverted(StrokeId id) const;
 
@@ -74,6 +82,8 @@ private:
     std::vector<Stroke> strokes_;
     std::vector<Primitive> geometry_;
     std::vector<Constraint> constraints_;
+    std::vector<TextItem> texts_;
+    TextId nextTextId_ = 1;
     StrokeId nextId_ = 1;
     PrimitiveId nextPrimitiveId_ = 1;
     ConstraintId nextConstraintId_ = 1;

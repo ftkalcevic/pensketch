@@ -13,6 +13,7 @@
 
 #include "d2d_canvas.h"
 #include "display_metrics.h"
+#include "text_input.h"
 #include "pensketch/action_bar.h"
 #include "pensketch/document.h"
 #include "pensketch/ink_controller.h"
@@ -36,6 +37,7 @@ public:
     bool create(HINSTANCE inst, int show);
     HWND hwnd() const { return hwnd_; }
     HACCEL accelerators() const { return accel_; }
+    bool isEditingText() const { return textEdit_ != nullptr; }
 
     // Opens a file given on the command line.
     void openOnStartup(const std::filesystem::path& path);
@@ -67,6 +69,12 @@ private:
     bool ribbonMouse(UINT msg, WPARAM wp, LPARAM lp);
     // The floating bar beside a selected piece (Line/Arc, Merge, ...).
     void layoutActionBar();
+    // Text: the box for typing (and the touch keyboard), and the handwriting test.
+    void openTextEdit(const InkController::TextEditRequest& r);
+    void closeTextEdit(bool commit);
+    static LRESULT CALLBACK textEditProc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);
+    void handwritingTest();
+    void openHelp();  // the user guide in the default browser
     bool barPointer(UINT msg, WPARAM wp, LPARAM lp);
     bool barMouse(UINT msg, LPARAM lp);
     // Fingers pan (one) and zoom (two) when they don't draw, and tap
@@ -106,6 +114,10 @@ private:
 
     Ribbon ribbon_;
     ActionBar bar_;
+    TabletInkRecognizer recognizer_;
+    HWND textEdit_ = nullptr;
+    HFONT textEditFont_ = nullptr;
+    InkController::TextEditRequest textEditFor_;
     UINT32 barPointerId_ = kNoPointer;
     bool barMouseDown_ = false;
     AppSettings settings_;        // %APPDATA%\pensketch\settings.json

@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PenSketch user guide</title>
+<style>
+  :root {
+    --bg: #fbfbf8; --fg: #1f2328; --muted: #59636e; --line: #d8dbe0;
+    --accent: #2457c5; --card: #ffffff; --kbd: #eef0f3; --note: #fff7e0; --note-line: #e7c766;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181c; --fg: #e6e8eb; --muted: #a0a7b1; --line: #343a42;
+      --accent: #7aa7ff; --card: #1d2026; --kbd: #2a2f37; --note: #2b2616; --note-line: #7a6627;
+    }
+    img { background: #fbfbf8; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 17px/1.55 "Segoe UI", system-ui, sans-serif;
+  }
+  header { padding: 28px 24px 8px; max-width: 980px; margin: 0 auto; }
+  header h1 { margin: 0 0 4px; font-size: 32px; }
+  header p { margin: 0; color: var(--muted); }
+  main { max-width: 980px; margin: 0 auto; padding: 0 24px 60px; }
+  nav.toc {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 20px; margin: 18px 0 8px; columns: 2; column-gap: 32px;
+  }
+  nav.toc a { display: block; padding: 3px 0; text-decoration: none; color: var(--accent); break-inside: avoid; }
+  h2 { margin-top: 44px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 25px; }
+  h3 { margin-top: 26px; font-size: 19px; }
+  a { color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; background: var(--card); }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  td.btn { white-space: nowrap; font-weight: 600; width: 1%; }
+  td.key { white-space: nowrap; width: 1%; }
+  kbd {
+    background: var(--kbd); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px;
+    padding: 1px 6px; font: 14px "Segoe UI", sans-serif; white-space: nowrap;
+  }
+  figure { margin: 14px 0 20px; }
+  figure img { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+  figcaption { color: var(--muted); font-size: 15px; margin-top: 4px; }
+  .note { background: var(--note); border-left: 4px solid var(--note-line); padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+  .sym { display: inline-block; min-width: 26px; text-align: center; font-weight: 700; }
+  ul li, ol li { margin: 4px 0; }
+  footer { color: var(--muted); font-size: 14px; max-width: 980px; margin: 0 auto; padding: 0 24px 40px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PenSketch user guide</h1>
+  <p>Sketch mechanical designs with a pen on Windows 11, turn the ink into clean geometry, and (later) carry it into Alibre Design.</p>
+</header>
+<main>
+
+<nav class="toc" aria-label="Contents">
+  <a href="#start">Getting started</a>
+  <a href="#input">Pen, touch and mouse</a>
+  <a href="#ribbon">The ribbon</a>
+  <a href="#cleanup">Clean up: ink to geometry</a>
+  <a href="#autojoin">Auto join and tangents</a>
+  <a href="#editing">Editing shapes</a>
+  <a href="#bars">The floating bars</a>
+  <a href="#splines">Splines</a>
+  <a href="#snapping">Snapping</a>
+  <a href="#text">Text and labels</a>
+  <a href="#views">Views and the readout</a>
+  <a href="#screen">Screen size</a>
+  <a href="#menus">Menus and keyboard</a>
+  <a href="#files">Saving and files</a>
+  <a href="#limits">Tips and limits</a>
+</nav>
+
+<h2 id="start">Getting started</h2>
+<ol>
+  <li>Draw with the pen. Strokes are plain ink until you ask for more.</li>
+  <li>Tap <b>Clean up</b>. The ink becomes lines, arcs and circles, joined where strokes meet, and green labels suggest constraints (horizontal, perpendicular, tangent...).</li>
+  <li>Tap a label to switch it off (grey) or on. The dashed lines preview the result. Tap <b>Accept</b> to apply the green ones.</li>
+  <li>Switch to <b>Select</b> to drag ends and pieces around; constraints keep holding as you drag.</li>
+  <li><b>Save</b> the sketch (a JSON file). Everything is undoable with <b>Undo</b>.</li>
+</ol>
+<p>Everything can be done with a pen or a finger alone: the ribbon buttons and the floating bars are sized for fingers (about 9&nbsp;mm and 11&nbsp;mm on the glass). The menus and keyboard shortcuts work too.</p>
+
+<h2 id="input">Pen, touch and mouse</h2>
+<table>
+  <tr><th>Input</th><th>What it does</th></tr>
+  <tr><td class="btn">Pen tip</td><td>Does what the current tool does: draws (Draw), lassoes or drags handles (Select), erases (Erase), writes text (Text). Pressure sets the line width.</td></tr>
+  <tr><td class="btn">Pen eraser end</td><td>Erases whatever the tool is. Touching a cleaned-up piece erases the stroke it came from.</td></tr>
+  <tr><td class="btn">Pen barrel button</td><td>Held while dragging a handle: switches snapping off for that drag.</td></tr>
+  <tr><td class="btn">One finger</td><td>Pans the page. A tap on a suggestion label, a piece or a text taps it; a finger on a handle (Select tool) drags it.</td></tr>
+  <tr><td class="btn">Two fingers</td><td>Pinch to zoom (and pan).</td></tr>
+  <tr><td class="btn">Palm</td><td>Ignored while the pen is near the screen.</td></tr>
+  <tr><td class="btn">Mouse</td><td>Left button acts like the pen; <kbd>Shift</kbd>+drag erases; right or middle drag pans; <kbd>Ctrl</kbd>+wheel zooms, the wheel scrolls.</td></tr>
+</table>
+<p>With <b>Fingers draw</b> on (Options), a finger draws like the pen when the pen is away, and panning is done with the mouse or the scroll wheel.</p>
+
+<h2 id="ribbon">The ribbon</h2>
+<figure>
+  <img src="images/help-ribbon.png" alt="The ribbon: File, Edit, Tools, Sketch, View, Options and Help groups">
+  <figcaption>The ribbon. On a narrow window it shows icons only, or wraps onto more rows.</figcaption>
+</figure>
+
+<h3 id="ribbon-file">File</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-button="New">New</td><td>Starts an empty sketch (asks to save changes first).</td><td class="key"><kbd>Ctrl</kbd>+<kbd>N</kbd></td></tr>
+  <tr><td class="btn" data-button="Open">Open</td><td>Opens a sketch file (<code>.json</code>).</td><td class="key"><kbd>Ctrl</kbd>+<kbd>O</kbd></td></tr>
+  <tr><td class="btn" data-button="Save">Save</td><td>Saves the sketch: ink, geometry, constraints and text.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>S</kbd></td></tr>
+  <tr><td class="btn" data-button="Save as">Save as</td><td>Saves under a new name.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></td></tr>
+</table>
+
+<h3 id="ribbon-edit">Edit</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-button="Undo">Undo</td><td>Undoes the last change: a stroke, an erase, a clean-up, a drag, an edit.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Z</kbd></td></tr>
+  <tr><td class="btn" data-button="Redo">Redo</td><td>Does it again.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Y</kbd></td></tr>
+  <tr><td class="btn" data-button="Clear all">Clear all</td><td>Removes everything (undoable).</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Del</kbd></td></tr>
+</table>
+
+<h3 id="ribbon-tools">Tools</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-button="Draw">Draw</td><td>The pen draws ink. Starting or ending a stroke on a line end joins it there (<a href="#autojoin">auto join</a>).</td><td class="key"><kbd>D</kbd></td></tr>
+  <tr><td class="btn" data-button="Select">Select</td><td>Lasso strokes or pieces; tap a piece, a stroke or a text to select it; drag the dots (handles) to <a href="#editing">edit</a>; tap a constraint label to delete it.</td><td class="key"><kbd>S</kbd></td></tr>
+  <tr><td class="btn" data-button="Erase">Erase</td><td>The pen tip, a finger or the mouse erases (for pens with no eraser end).</td><td class="key"><kbd>E</kbd></td></tr>
+  <tr><td class="btn" data-button="Text">Text</td><td>The pen writes text, read after a pause; a tap on an empty spot opens a box to type in. See <a href="#text">Text</a>.</td><td class="key"><kbd>T</kbd></td></tr>
+  <tr><td class="btn" data-button="Select all">Select all</td><td>Selects every stroke (for example to clean them all up again).</td><td class="key"><kbd>Ctrl</kbd>+<kbd>A</kbd></td></tr>
+</table>
+
+<h3 id="ribbon-sketch">Sketch</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-button="Clean up">Clean up</td><td>Turns the selected strokes (or every stroke not yet cleaned up) into lines, arcs and circles, and suggests constraints. See <a href="#cleanup">Clean up</a>.</td><td class="key"><kbd>C</kbd></td></tr>
+  <tr><td class="btn" data-button="Accept">Accept</td><td>Adds the suggestions that are switched on (green) and adjusts the geometry so they hold. Also picks the best guess for writing in the Text tool.</td><td class="key"><kbd>Enter</kbd></td></tr>
+  <tr><td class="btn" data-button="Reject">Reject</td><td>Drops all the suggestions.</td><td class="key"><kbd>Esc</kbd></td></tr>
+</table>
+
+<h3 id="ribbon-view">View</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-button="Ink">Ink</td><td>Shows only the ink.</td><td class="key" rowspan="3"><kbd>V</kbd> cycles</td></tr>
+  <tr><td class="btn" data-button="Both">Both</td><td>Shows the ink (faded where cleaned up) and the geometry.</td></tr>
+  <tr><td class="btn" data-button="Geometry">Geometry</td><td>Shows the geometry, and only the ink not yet cleaned up.</td></tr>
+  <tr><td class="btn" data-button="Labels">Labels</td><td>Shows or hides the labels of accepted constraints.</td><td class="key"><kbd>K</kbd></td></tr>
+  <tr><td class="btn" data-button="Zoom in">Zoom in</td><td>Zooms in about the middle of the page.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>=</kbd></td></tr>
+  <tr><td class="btn" data-button="Zoom out">Zoom out</td><td>Zooms out.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>-</kbd></td></tr>
+  <tr><td class="btn" data-button="100%">100%</td><td>Back to 100% zoom, with the page in its starting place.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>0</kbd></td></tr>
+</table>
+
+<h3 id="ribbon-options">Options</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-button="Auto join">Auto join</td><td>On: a stroke started or ended on a line or arc end is fitted when the pen lifts and joined there. See <a href="#autojoin">Auto join</a>.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Snap">Snap</td><td>On: dragged points snap to ends, centres, middles, alignments and curves. See <a href="#snapping">Snapping</a>.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Fingers draw">Fingers draw</td><td>On: a finger draws like the pen when the pen is away (otherwise fingers pan and zoom).</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Readout">Readout</td><td>Shows or hides the readout in the corner: pen state, pressure, rates, counts, screen size and hints.</td><td class="key"><kbd>F2</kbd></td></tr>
+  <tr><td class="btn" data-button="Screen size">Screen size</td><td>Tells PenSketch how big this screen is, so sizes on the glass are right. See <a href="#screen">Screen size</a>.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Screen info">Screen info</td><td>Lists every monitor Windows reports and what PenSketch used, with a Copy button (for reporting problems).</td><td class="key"></td></tr>
+</table>
+<p>Also in the Options menu: <b>Handwriting test</b>, which runs the handwriting recognizers on the selected strokes (or the writing in progress) and shows what each one read and how long it took, with a Copy button.</p>
+
+<h3 id="ribbon-help">Help</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-button="Help">Help</td><td>Opens this guide in your web browser.</td><td class="key"><kbd>F1</kbd></td></tr>
+</table>
+
+<h2 id="cleanup">Clean up: ink to geometry</h2>
+<figure>
+  <img src="images/help-cleanup.png" alt="After Clean up: fitted geometry with green suggestion labels and a dashed preview">
+  <figcaption>After Clean up: blue geometry over the faded ink, green suggestion labels, and the dashed preview of what Accept will give.</figcaption>
+</figure>
+<ul>
+  <li><b>What gets cleaned up</b>: the selected strokes, or with nothing selected every stroke not yet cleaned up. Cleaning a stroke again replaces its old geometry.</li>
+  <li><b>Fitting</b>: each stroke becomes the simplest chain of lines and arcs that follows it (or a circle for a closed round loop). Hooks and flicks at the ends are ignored. Clean up never makes splines; ask for one on a piece (see <a href="#splines">Splines</a>).</li>
+  <li><b>Joins</b>: corners inside a stroke, and ends of strokes that meet, cross or nearly meet, are joined for good (a <span class="sym">&#9679;</span> dot at each joint).</li>
+  <li><b>Suggestions</b>: likely constraints appear as large green labels. Tap one to switch it off (grey) or on. The dashed lines show what accepting would give.</li>
+  <li><b>Accept</b> (<kbd>Enter</kbd>) adds the green ones; <b>Reject</b> (<kbd>Esc</kbd>) drops them all.</li>
+</ul>
+<table>
+  <tr><th>Label</th><th>Constraint</th></tr>
+  <tr><td class="btn"><span class="sym">H</span></td><td>Horizontal line</td></tr>
+  <tr><td class="btn"><span class="sym">V</span></td><td>Vertical line</td></tr>
+  <tr><td class="btn"><span class="sym">&#8741;</span></td><td>Parallel lines (in the same shape)</td></tr>
+  <tr><td class="btn"><span class="sym">&#8869;</span></td><td>Perpendicular lines (that meet)</td></tr>
+  <tr><td class="btn"><span class="sym">T</span></td><td>Tangent: a line or arc meeting an arc (or spline) smoothly</td></tr>
+  <tr><td class="btn"><span class="sym">&#9678;</span></td><td>Concentric arcs and circles</td></tr>
+  <tr><td class="btn"><span class="sym">=</span></td><td>Equal length lines</td></tr>
+  <tr><td class="btn"><span class="sym">=R</span></td><td>Equal radius</td></tr>
+  <tr><td class="btn"><span class="sym">&#9679;</span></td><td>Coincident: ends joined (shown as the dot at the joint, no label)</td></tr>
+</table>
+<p>Accepted constraints show as small grey labels when <b>Labels</b> is on. In the Select tool, tapping one deletes that constraint.</p>
+
+<h2 id="autojoin">Auto join and tangents</h2>
+<p>With <b>Auto join</b> on, a ring shows on the end of a line or arc when the pen is near it (about 3.5&nbsp;mm on the glass). A stroke that starts or ends there is fitted as soon as the pen lifts and joined, with no Clean up needed:</p>
+<ul>
+  <li><b>Straight on</b>: a line carrying on from a line within about 10&deg; is put exactly in line with it (a second, collinear line; <b>Merge</b> makes them one).</li>
+  <li><b>Tangent</b>: a curve leaving a line or arc end within about 20&deg; of its direction becomes an arc exactly tangent there. A line leaving an arc that way is tangent too, and a curve arriving smoothly at an end is made tangent at that end.</li>
+  <li><b>Corner</b>: anything at a clearer angle is pinned to the end.</li>
+  <li>A stroke that finishes on another end is pinned there too, so a gap can be bridged in one stroke. The stroke and its join are one undo step.</li>
+</ul>
+
+<h2 id="editing">Editing shapes (Select tool)</h2>
+<ul>
+  <li><b>Handles</b>: every line and arc end shows a dot. A selected piece also shows its middle (lines and arcs), centre and rim (circles), or control points (splines).</li>
+  <li><b>Drag a handle</b> with the pen, a finger or the mouse. The shape follows and its constraints keep holding: a constrained rectangle dragged by a corner stays a rectangle. One undo step per drag.
+    <ul>
+      <li>An end moves that end; a line's middle moves the whole line.</li>
+      <li>An arc's middle changes its radius, keeping its ends.</li>
+      <li>A circle's centre moves it; its rim sets the radius.</li>
+    </ul></li>
+  <li><b>Tap a piece</b> to select it (orange). Tap it again to step its shape on (see <a href="#splines">Splines</a>). A <a href="#bars">floating bar</a> appears beside it.</li>
+  <li><b>Lasso</b> strokes to select them (for Clean up or To text); lasso several joined pieces to make them <a href="#splines">one spline</a>.</li>
+  <li><b>Tap a constraint label</b> (Labels on) to delete that constraint.</li>
+  <li><kbd>Esc</kbd> deselects; <kbd>Del</kbd> deletes the selected piece, control point or text.</li>
+</ul>
+
+<h2 id="bars">The floating bars</h2>
+<p>A small bar of finger-sized buttons appears beside what you are working on.</p>
+<figure>
+  <img src="images/help-piece-bar.png" alt="The bar for a selected line: To Arc, Merge, Free, Delete">
+  <figcaption>The bar for a selected line.</figcaption>
+</figure>
+
+<h3 id="bar-piece">A selected piece</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-bar="To ...">To Arc / To Spline / To None / To Line / To Circle</td><td>Steps the piece to the shape named on the button (the next in the cycle). See <a href="#splines">the shape cycle</a>. Same as tapping the selected piece again.</td><td class="key"><kbd>L</kbd></td></tr>
+  <tr><td class="btn" data-bar="Merge">Merge</td><td>Joins it with the neighbour it meets end to end when they are one line (collinear) or one circle (arcs), or two splines that run into each other. Greyed when there is no such neighbour.</td><td class="key"><kbd>M</kbd></td></tr>
+  <tr><td class="btn" data-bar="Free">Free</td><td>Removes the piece's constraints (horizontal, parallel, tangent...) but keeps its joins, so it can be dragged to any angle.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-bar="Delete">Delete</td><td>Deletes the piece; a stroke left with no geometry goes too.</td><td class="key"><kbd>Del</kbd></td></tr>
+</table>
+
+<h3 id="bar-spline">A selected spline (extra buttons)</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-bar="Add point">Add point</td><td>Adds a control point, keeping the curve's shape.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-bar="Del point">Del point</td><td>Deletes the control point you tapped (orange) and smooths the curve with one fewer. End points and the last four can't be deleted.</td><td class="key"><kbd>Del</kbd></td></tr>
+</table>
+
+<h3 id="bar-pieces">Several pieces lassoed</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-bar="One spline">One spline</td><td>Turns a chain of joined pieces into one spline, still joined (and tangent where it was) at its two ends; closed if the chain was.</td><td class="key"><kbd>P</kbd></td></tr>
+</table>
+
+<h3 id="bar-strokes">Strokes lassoed</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-bar="To text">To text</td><td>Reads the strokes as handwriting (for writing done in the Draw tool) and offers the guesses.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-bar="Clean up">Clean up</td><td>Cleans up just those strokes.</td><td class="key"><kbd>C</kbd></td></tr>
+</table>
+
+<h3 id="bar-writing">Writing in the Text tool</h3>
+<figure>
+  <img src="images/help-text-guesses.png" alt="Handwriting with the recognizer's guesses on the bar above it">
+  <figcaption>The guesses for some handwriting: tap the right one.</figcaption>
+</figure>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-bar="Done">Done</td><td>Reads the writing now, without waiting for the pause.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-bar="Not read">Not read</td><td>Shown instead of guesses when Windows could not read the writing: keep it as ink, or cancel and write it again (tap to try reading again).</td><td class="key"></td></tr>
+  <tr><td class="btn" data-bar="guesses">The guesses</td><td>Up to five readings, best first. Tap one to make it the text.</td><td class="key"><kbd>Enter</kbd> takes the first</td></tr>
+  <tr><td class="btn" data-bar="Keep ink">Keep ink</td><td>Keeps the writing as ordinary sketch ink.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-bar="Cancel">Cancel</td><td>Throws the writing away.</td><td class="key"><kbd>Esc</kbd></td></tr>
+</table>
+
+<h3 id="bar-text">A selected text</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-bar="Edit">Edit</td><td>Opens a box to change the text.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-bar="To ink">To ink</td><td>Turns written text back into the handwriting it came from.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-bar="Delete">Delete</td><td>Deletes the text.</td><td class="key"><kbd>Del</kbd></td></tr>
+</table>
+
+<h2 id="splines">Splines</h2>
+<p>A spline is a smooth freeform curve (a cubic B-spline) shaped by control points. Clean up never makes one; you choose it.</p>
+<ul>
+  <li><b>The shape cycle</b>: tap a selected piece again (or the first bar button, or <kbd>L</kbd>) to change what it is. An open piece goes <b>Line &rarr; Arc &rarr; Spline &rarr; None</b>; a closed one <b>Circle &rarr; Spline &rarr; None</b>. <b>None</b> takes the fit away and leaves the ink. The ends stay where they are, so joins hold. The Sketch menu (<i>Selected piece: make it</i>) picks a shape directly.</li>
+  <li><b>One spline from several pieces</b>: lasso pieces joined end to end (say a freeform curve Clean up split into arcs and lines) and tap <b>One spline</b>.</li>
+  <li><b>Fit</b>: the spline follows your ink with as few control points as it can, so a shaky line is smoothed, not traced. Where it meets a neighbour smoothly it is held tangent.</li>
+  <li><b>Editing</b>: a selected spline shows its control polygon (dashed) and control points; drag one and the curve follows. Tap one to pick it for <b>Del point</b>.</li>
+</ul>
+
+<h2 id="snapping">Snapping</h2>
+<p>With <b>Snap</b> on, a dragged handle snaps when it comes within about 3.5&nbsp;mm (on the glass) of something, best first:</p>
+<ol>
+  <li><b>A key point</b>: line, arc and spline ends, arc and circle centres, line middles.</li>
+  <li><b>Lining up</b> horizontally or vertically with a key point (a dashed guide line shows it).</li>
+  <li><b>A point on a line or curve</b>.</li>
+</ol>
+<p>A marker shows what it found: a ring on an end, a ring with a dot on a centre, a triangle on a middle, guides when lining up, a cross on a curve. Letting go on a point joins it there in the same undo step: point on point is coincident, a circle centre on another centre is concentric. Hold the pen's barrel button to drag without snapping.</p>
+
+<h2 id="text">Text and labels</h2>
+<ul>
+  <li><b>Write it</b>: choose <b>Text</b> (<kbd>T</kbd>) and write. The strokes show in blue and are not added to the sketch. After a 1&nbsp;second pause (or <b>Done</b>) Windows reads them and the bar shows the guesses. Tap the right one: it becomes text where you wrote it, at about the size you wrote it, and keeps your handwriting (<b>To ink</b> brings it back). Writing more after the guesses appear reads it all again.</li>
+  <li><b>Type it</b>: in the Text tool, tap an empty spot. A text box opens; type with the keyboard, the touch keyboard (it pops up for pen and touch), or Windows' pen writing into the box. <kbd>Enter</kbd> or tapping elsewhere keeps it, <kbd>Esc</kbd> cancels. Tap a text in the Text tool to edit it. Typed text is 3.5&nbsp;mm high.</li>
+  <li><b>Labels</b>: a new text within about 12&nbsp;mm of a piece's end, middle or centre is attached to it and moves with it; a dashed leader line joins them when it sits away.</li>
+  <li><b>Select tool</b>: tap a text to select it, drag it to move it; the bar has Edit, To ink and Delete.</li>
+  <li><b>Handwriting already on the sketch</b>: lasso it and tap <b>To text</b>.</li>
+</ul>
+<div class="note">Handwriting recognition is Windows' own. It needs the language's handwriting feature installed: Settings &gt; Time &amp; language &gt; Language &amp; region &gt; (language) &gt; Language options &gt; Handwriting.</div>
+
+<h2 id="views">Views and the readout</h2>
+<ul>
+  <li><b>Ink / Both / Geometry</b> choose what is drawn; <kbd>V</kbd> cycles them. <b>Labels</b> (<kbd>K</kbd>) shows accepted constraints.</li>
+  <li><b>Pan</b>: one finger, right or middle mouse drag, or the scroll wheel (<kbd>Shift</kbd>+wheel sideways). <b>Zoom</b>: two fingers, <kbd>Ctrl</kbd>+wheel, or the View buttons.</li>
+  <li><b>Pen width</b>: <kbd>[</kbd> thinner, <kbd>]</kbd> thicker (View menu).</li>
+  <li><b>The readout</b> (<kbd>F2</kbd>): pen state, pressure and tilt, message and point rates, counts, the tool, the screen size and where it came from, and a hint for what to do next.</li>
+</ul>
+
+<h2 id="screen">Screen size</h2>
+<p>Touch targets and "100%" are in real millimetres, so PenSketch needs the screen's physical size. It uses, in order: a size you entered for this monitor, the monitor's own report (EDID, checked for sense), or the Windows scaling setting. On a laptop with a duplicated (mirrored) external monitor it uses the laptop's own panel. Under Remote Desktop it uses the scaling setting.</p>
+<ul>
+  <li><b>Screen size</b> (Options): enter the diagonal in inches, or width &times; height in mm, or stretch a bar to the width of a credit card (85.6&nbsp;mm). <b>Automatic</b> goes back to what the monitor reports. Saved per monitor in <code>%APPDATA%\pensketch\settings.json</code>.</li>
+  <li><b>Screen info</b> (Options): what Windows reports for every monitor, with a Copy button.</li>
+</ul>
+
+<h2 id="menus">Menus and keyboard</h2>
+<p>The menus hold everything on the ribbon plus a few more. Keyboard shortcuts are off while a text box is open.</p>
+<table>
+  <tr><th>Menu</th><th>Items</th></tr>
+  <tr><td class="btn">File</td><td>New <kbd>Ctrl</kbd>+<kbd>N</kbd>, Open <kbd>Ctrl</kbd>+<kbd>O</kbd>, Save <kbd>Ctrl</kbd>+<kbd>S</kbd>, Save As <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, Exit</td></tr>
+  <tr><td class="btn">Edit</td><td>Undo <kbd>Ctrl</kbd>+<kbd>Z</kbd>, Redo <kbd>Ctrl</kbd>+<kbd>Y</kbd> (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>), Clear all <kbd>Ctrl</kbd>+<kbd>Del</kbd></td></tr>
+  <tr><td class="btn">Sketch</td><td>Draw <kbd>D</kbd>, Select <kbd>S</kbd>, Erase <kbd>E</kbd>, Text <kbd>T</kbd>, Selected strokes: to text, Select all <kbd>Ctrl</kbd>+<kbd>A</kbd>, Clean up <kbd>C</kbd>, Accept suggestions <kbd>Enter</kbd>, Reject all <kbd>Esc</kbd>; Selected piece: next shape <kbd>L</kbd>, make it (Line or circle, Arc, Spline, None), Selected pieces: join into one spline <kbd>P</kbd>, Spline: add a control point, Spline: delete the picked control point <kbd>Del</kbd>, Selected piece: merge with neighbour <kbd>M</kbd>, remove constraints, delete <kbd>Del</kbd></td></tr>
+  <tr><td class="btn">View</td><td>Pen readout <kbd>F2</kbd>, Zoom in <kbd>Ctrl</kbd>+<kbd>=</kbd>, Zoom out <kbd>Ctrl</kbd>+<kbd>-</kbd>, Reset zoom <kbd>Ctrl</kbd>+<kbd>0</kbd>, Thinner pen <kbd>[</kbd>, Thicker pen <kbd>]</kbd>, Fingers draw, Show ink only, Show ink and geometry, Show geometry, Next view <kbd>V</kbd>, Show constraints <kbd>K</kbd></td></tr>
+  <tr><td class="btn">Options</td><td>Auto join, Snap while dragging, Screen size, Screen info, Handwriting test</td></tr>
+  <tr><td class="btn">Help</td><td>User guide <kbd>F1</kbd>, About PenSketch</td></tr>
+</table>
+<p><kbd>Esc</kbd> also cancels writing in progress, then drops suggestions, then deselects, then goes back to the Draw tool.</p>
+
+<h2 id="files">Saving and files</h2>
+<p>A sketch is one JSON file: the ink (every point with time, pressure and tilt), the geometry, the accepted constraints, and text with its handwriting. The format is documented in <a href="sketch-format.md">sketch-format.md</a>; it is versioned, and newer versions still read older files. A file can be opened by dropping it on <code>pensketch.exe</code>.</p>
+
+<h2 id="limits">Tips and limits</h2>
+<ul>
+  <li>Draw one shape per stroke where you can; corners are found within a stroke, and separate strokes that meet are joined by Clean up and auto join.</li>
+  <li>If a fit is wrong, select the stroke (lasso) and Clean up again, or tap the piece to step its shape.</li>
+  <li>Constraints that conflict can't all be met; the preview disappears and Accept says so. Undo and switch one off.</li>
+  <li>Not yet: dimensions, rotated text, dragging several pieces at once, picking writing out of a mixed sketch automatically, and sending the sketch to Alibre Design (the next step).</li>
+</ul>
+
+</main>
+<footer>
+  PenSketch is a proof of concept. Source: <a href="https://github.com/ftkalcevic/pensketch">github.com/ftkalcevic/pensketch</a>.
+</footer>
+</body>
+</html>

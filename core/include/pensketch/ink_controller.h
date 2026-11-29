@@ -43,12 +43,14 @@ enum InkChange : unsigned {
     kChangeEraser = 1u << 3,        // eraser cursor moved or appeared/disappeared
     kChangeSelection = 1u << 4,     // selection or lasso changed
     kChangeSuggestions = 1u << 5,   // constraint suggestions appeared, changed or went
+    kChangeText = 1u << 6,          // handwriting being written as text, or its guesses, changed
 };
 
 enum class Tool : std::uint8_t {
     Draw,    // the pen draws ink
     Select,  // the pen draws a lasso; a tap picks one stroke
     Erase,   // the pen (or a finger, or the mouse) erases, as the eraser end does
+    Text,    // the pen writes text (recognized after a pause); a tap places typed text
 };
 
 // A constraint the app thinks you meant, waiting for you to accept or reject.
@@ -153,6 +155,46 @@ public:
     int removeSelectedConstraints(); // all but its joins
     bool deleteConstraint(ConstraintId id);
 
+    // ---- Text ----
+    // In the Text tool the pen writes text: the strokes are held (not added
+    // to the sketch) and, after a pause of textPauseMs (or "Done"), handed to
+    // the recognizer. The handwriting stays on screen with the guesses until
+    // one is picked; it then becomes a text item at the handwriting's place
+    // and size, keeping the ink (so it can go back). A tap with nothing being
+    // written asks the platform for a text box there (typing, the touch
+    // keyboard); a tap on a text asks to edit it.
+    TextRecognizer* recognizer = nullptr;
+    double textPauseMs = 1000.0;
+    double textHeightMm = kDefaultTextHeightMm;  // typed text
+    double labelAttachMm = 12.0;  // a new text within this of a piece becomes its label
+    // Call regularly (a timer) with the time on the same clock as pen events.
+    // Returns true if it recognized the writing.
+    bool tick(double nowMs);
+    const std::vector<Stroke>& writing() const { return writing_; }
+    bool writingPending() const { return !writing_.empty(); }
+    bool writingRecognized() const { return recognized_; }
+    const std::vector<std::string>& candidates() const { return candidates_; }
+    void recognizeWriting();               // now ("Done")
+    bool acceptWriting(std::size_t index);  // pick a guess: becomes a text item (one undo step)
+    void writingToInk();                   // keep it as sketch ink instead
+    void cancelWriting();
+    bool lassoToText();                    // the selected strokes become writing to recognize
+    // A request for a text box: where, and which text to edit (0 = new).
+    struct TextEditRequest {
+        Vec2 at;
+        TextId edit = 0;
+    };
+    std::optional<TextEditRequest> takeTextEditRequest();
+    TextId addText(Vec2 anchor, const std::string& text);  // typed; attaches to a nearby piece
+    bool setTextString(TextId id, const std::string& text);  // empty deletes it
+    bool deleteText(TextId id);
+    bool textToInk(TextId id);  // a written text goes back to the handwriting
+    TextId selectedText() const { return selectedText_; }
+    void selectText(TextId id);
+    // Where a text is now (attached ones follow their piece), and its box.
+    Vec2 textAnchor(const TextItem& t) const;
+    Rect textBox(const TextItem& t) const;
+
     // ---- Ink to geometry ----
     // Fits the selected strokes (or, with nothing selected, every stroke not
     // yet fitted) to lines, arcs and circles, replacing any geometry they had.
@@ -209,7 +251,7 @@ public:
     }
 
 private:
-    enum class Mode { Idle, Drawing, Erasing, Lassoing, Dragging };
+    enum class Mode { Idle, Drawing, Erasing, Lassoing, Dragging, DraggingText };
 
     void updateState(const PenEvent& e, bool contact);
     void begin(const PenEvent& e);
@@ -242,6 +284,20 @@ private:
     SolveResult lastSolve_;
     std::optional<Continuation> lastJoin_;
     PrimitiveId selectedPrimitive_ = 0;
+    // Text
+    std::vector<Stroke> writing_;
+    std::vector<StrokeId> writingFrom_;  // sketch strokes being turned into text (lasso "To text")
+    double lastWriteMs_ = 0;
+    bool recognized_ = false;
+    std::vector<std::string> candidates_;
+    std::optional<TextEditRequest> editRequest_;
+    TextId selectedText_ = 0;
+    TextId dragText_ = 0;
+    Vec2 dragTextGrab_;
+    std::vector<TextItem> dragTextBefore_;
+    double lastEventMs_ = 0;
+    std::optional<TextAttachment> attachFor(Vec2 anchor, const Rect& box) const;
+    std::optional<TextId> hitTextAt(Vec2 p) const;
     int activeControl_ = -1;
     std::vector<PrimitiveId> selectedPieces_;  // a lassoed group (two or more)
     std::vector<Vec2> inkOfAll(const std::vector<PrimitiveId>& ids) const;

@@ -57,6 +57,21 @@ private:
     std::vector<Stroke> saved_;
     std::vector<Primitive> savedGeometry_;
     std::vector<Constraint> savedConstraints_;
+    std::vector<TextItem> savedTexts_;
+};
+
+// Replaces the text items (add, edit, move, delete text).
+class TextCommand final : public Command {
+public:
+    TextCommand(std::string name, std::vector<TextItem> before, std::vector<TextItem> after)
+        : name_(std::move(name)), before_(std::move(before)), after_(std::move(after)) {}
+    void apply(Document& doc) override { doc.setTexts(after_); }
+    void revert(Document& doc) override { doc.setTexts(before_); }
+    std::string name() const override { return name_; }
+
+private:
+    std::string name_;
+    std::vector<TextItem> before_, after_;
 };
 
 // Replaces the geometry and constraints (clean up, accepting constraints).

@@ -87,8 +87,7 @@ json::Value documentToJson(const Document& doc) {
     for (const char* f : kPointFields) fields.emplace_back(f);
     root.set("pointFields", fields);
 
-    json::Array strokes;
-    for (const Stroke& s : doc.strokes()) {
+    auto strokeJson = [](const Stroke& s) {
         json::Value js;
         js.set("id", static_cast<unsigned long long>(s.id));
         js.set("width", roundTo(s.style.widthMm, 1e-4));
@@ -97,8 +96,10 @@ json::Value documentToJson(const Document& doc) {
         pts.reserve(s.points.size());
         for (const auto& p : s.points) pts.push_back(pointToJson(p));
         js.set("points", std::move(pts));
-        strokes.push_back(std::move(js));
-    }
+        return js;
+    };
+    json::Array strokes;
+    for (const Stroke& s : doc.strokes()) strokes.push_back(strokeJson(s));
     root.set("strokes", std::move(strokes));
 
     json::Array geom;
@@ -165,6 +166,30 @@ json::Value documentToJson(const Document& doc) {
         cons.push_back(std::move(jc));
     }
     root.set("constraints", std::move(cons));
+
+    // Version 4: text.
+    json::Array texts;
+    for (const TextItem& t : doc.texts()) {
+        json::Value jt;
+        jt.set("id", static_cast<unsigned long long>(t.id));
+        jt.set("text", t.text);
+        jt.set("at", vecToJson(t.anchor));
+        jt.set("height", roundTo(t.heightMm, 1e-4));
+        if (t.attachedTo) {
+            json::Value ja;
+            ja.set("p", static_cast<unsigned long long>(t.attachedTo->id));
+            ja.set("ref", refName(t.attachedTo->ref));
+            ja.set("offset", vecToJson(t.attachedTo->offset));
+            jt.set("attachedTo", std::move(ja));
+        }
+        if (!t.ink.empty()) {
+            json::Array ink;
+            for (const Stroke& s : t.ink) ink.push_back(strokeJson(s));
+            jt.set("ink", std::move(ink));
+        }
+        texts.push_back(std::move(jt));
+    }
+    root.set("texts", std::move(texts));
     return root;
 }
 
@@ -196,8 +221,7 @@ Document documentFromJson(const json::Value& root) {
     const json::Value& strokesV = require(root, "strokes");
     if (!strokesV.isArray()) bad("\"strokes\" is not an array");
 
-    std::vector<Stroke> strokes;
-    for (const auto& js : strokesV.asArray()) {
+    auto parseStroke = [&](const json::Value& js) {
         if (!js.isObject()) bad("a stroke is not an object");
         Stroke s;
         if (const json::Value* id = js.find("id")) {
@@ -229,8 +253,10 @@ Document documentFromJson(const json::Value& root) {
             p.tiltY = field(5, 0.0);
             s.points.push_back(p);
         }
-        strokes.push_back(std::move(s));
-    }
+        return s;
+    };
+    std::vector<Stroke> strokes;
+    for (const auto& js : strokesV.asArray()) strokes.push_back(parseStroke(js));
 
     // Duplicate ids would break undo; renumber any repeats.
     for (std::size_t i = 0; i < strokes.size(); ++i)
@@ -317,6 +343,34 @@ Document documentFromJson(const json::Value& root) {
                               [&](const Constraint& c) { return !exists(c.p1) || (c.p2 && !exists(c.p2)); }),
                cons.end());
     doc.setGeometry(std::move(geom), std::move(cons));
+
+    // Version 4: text (optional).
+    std::vector<TextItem> texts;
+    if (const json::Value* tv = root.find("texts")) {
+        if (!tv->isArray()) bad("\"texts\" is not an array");
+        for (const auto& jt : tv->asArray()) {
+            if (!jt.isObject()) bad("a text item is not an object");
+            TextItem t;
+            t.id = idFrom(jt, "id");
+            const json::Value& tx = require(jt, "text");
+            if (!tx.isString()) bad("a text is not a string");
+            t.text = tx.asString();
+            t.anchor = vecFromJson(require(jt, "at"), "at");
+            if (const json::Value* h = jt.find("height")) t.heightMm = number(*h, "a text height");
+            if (!(t.heightMm > 0)) bad("a text height is not positive");
+            if (const json::Value* ja = jt.find("attachedTo"); ja && ja->isObject()) {
+                TextAttachment at;
+                at.id = idFrom(*ja, "p");
+                at.ref = refFromName(ja->find("ref"));
+                if (const json::Value* off = ja->find("offset")) at.offset = vecFromJson(*off, "offset");
+                if (at.id && doc.findPrimitive(at.id)) t.attachedTo = at;
+            }
+            if (const json::Value* ink = jt.find("ink"); ink && ink->isArray())
+                for (const auto& js : ink->asArray()) t.ink.push_back(parseStroke(js));
+            texts.push_back(std::move(t));
+        }
+    }
+    doc.setTexts(std::move(texts));
     return doc;
 }
 

@@ -58,6 +58,7 @@ public:
     void fillRect(const Rect& r, const Color& color) override;
     void fillRoundedRect(const Rect& r, double radius, const Color& color) override;
     void drawText(const Rect& box, const std::string& text, double sizePx, const Color& color, Font font) override;
+    void drawTextLeft(const Rect& box, const std::string& text, double sizePx, const Color& color) override;
 
 private:
     bool createDeviceResources();

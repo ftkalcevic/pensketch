@@ -49,6 +49,7 @@ std::size_t SceneRenderer::drawDocument(Canvas& canvas, const Document& doc, con
         drawGeometry(canvas, doc, view);
         if (showConstraints) drawConstraints(canvas, doc, view);
     }
+    drawTexts(canvas, doc, view);
     return drawn;
 }
 
@@ -62,6 +63,29 @@ void SceneRenderer::drawGeometry(Canvas& canvas, const Document& doc, const View
             canvas.fillCircle(view.toScreen(p.b), geometryWidthPx * 1.5, geometryColor);
         }
         if (p.isRound()) canvas.fillCircle(view.toScreen(p.centre), geometryWidthPx, geometryColor);
+    }
+}
+
+void SceneRenderer::drawTexts(Canvas& canvas, const Document& doc, const ViewTransform& view) const {
+    for (const auto& t : doc.texts()) {
+        TextItem at = t;
+        at.anchor = textAnchorIn(t, doc.geometry());
+        const Rect b = textBounds(at);
+        Rect s;
+        s.add(view.toScreen({b.minX, b.minY}));
+        s.add(view.toScreen({b.maxX, b.maxY}));
+        // The font size that makes a line about the text's height.
+        canvas.drawTextLeft(s, t.text, view.lengthToScreen(t.heightMm) * 0.78, textColor);
+        if (t.attachedTo)
+            if (const Primitive* p = doc.findPrimitive(t.attachedTo->id)) {
+                const Vec2 q = pointOf(*p, t.attachedTo->ref);
+                if (!b.inflated(t.heightMm).contains(q)) {
+                    // Leader from the point to the nearest corner-ish spot of the text box.
+                    const Vec2 e{std::clamp(q.x, b.minX, b.maxX), std::clamp(q.y, b.minY, b.maxY)};
+                    canvas.strokeDashedPolyline({view.toScreen(q), view.toScreen(e)}, leaderColor, 1.0, false);
+                    canvas.fillCircle(view.toScreen(q), 2.0, leaderColor);
+                }
+            }
     }
 }
 

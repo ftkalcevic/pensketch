@@ -30,7 +30,9 @@ public:
     bool showConstraints = true;
 
     Color eraserColor{0.85f, 0.2f, 0.2f, 0.9f};
-    Color snapColor{0.1f, 0.6f, 0.25f, 0.95f};  // ring at a line end the pen will join
+    Color snapColor{0.1f, 0.6f, 0.25f, 0.95f};
+    Color textColor{0.12f, 0.12f, 0.16f, 1.f};
+    Color leaderColor{0.45f, 0.45f, 0.55f, 1.f};  // ring at a line end the pen will join
     double snapRingPx = 9.0;
     double handlePx = 5.0;                      // radius of a drag handle dot
     Color handleColor{0.15f, 0.35f, 0.85f, 1.f};
@@ -58,6 +60,8 @@ public:
                              const std::vector<StrokeId>& selection = {}) const;
 
     void drawGeometry(Canvas& canvas, const Document& doc, const ViewTransform& view) const;
+    // Text items (labels with a dashed leader to their point when they sit away from it).
+    void drawTexts(Canvas& canvas, const Document& doc, const ViewTransform& view) const;
     void drawConstraints(Canvas& canvas, const Document& doc, const ViewTransform& view) const;
     void drawSuggestions(Canvas& canvas, const Document& doc, const std::vector<Suggestion>& suggestions,
                          const std::vector<Vec2>& labelPositions, const ViewTransform& view) const;

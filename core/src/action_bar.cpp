@@ -33,7 +33,21 @@ void ActionBar::layout(const Rect& anchor, double buttonPx, const Rect& viewport
     if (buttons_.empty() || anchor.empty()) return;
     size_ = buttonPx;
     const double gap = buttonPx * 0.12, pad = buttonPx * 0.1;
-    const double w = static_cast<double>(buttons_.size()) * buttonPx + 2 * pad;
+    // A button with no icon shows its label large (a recognized word): as wide as it needs.
+    std::vector<double> widths;
+    double total = 0;
+    for (const auto& b : buttons_) {
+        double bw = buttonPx;
+        if (b.glyph.empty()) {
+            std::size_t chars = 0;
+            for (unsigned char c : b.label)
+                if ((c & 0xC0) != 0x80) ++chars;
+            bw = std::max(buttonPx, (0.24 * static_cast<double>(chars) + 0.5) * buttonPx);
+        }
+        widths.push_back(bw);
+        total += bw;
+    }
+    const double w = total + 2 * pad;
     const double h = buttonPx + 2 * pad;
     double x = 0.5 * (anchor.minX + anchor.maxX) - 0.5 * w;
     double y = anchor.minY - gap - h;  // above the piece
@@ -42,9 +56,10 @@ void ActionBar::layout(const Rect& anchor, double buttonPx, const Rect& viewport
         if (y + h > viewport.maxY) y = std::max(viewport.minY, viewport.maxY - h);
         x = std::clamp(x, viewport.minX, std::max(viewport.minX, viewport.maxX - w));
     }
+    double bx = x + pad;
     for (std::size_t i = 0; i < buttons_.size(); ++i) {
-        const double bx = x + pad + static_cast<double>(i) * buttonPx;
-        boxes_.push_back(rect(bx, y + pad, bx + buttonPx, y + pad + buttonPx));
+        boxes_.push_back(rect(bx, y + pad, bx + widths[i], y + pad + buttonPx));
+        bx += widths[i];
     }
 }
 
@@ -83,6 +98,10 @@ void ActionBar::draw(Canvas& canvas, const RibbonStateQuery& state) const {
         const Rect face = boxes_[i].inflated(-size_ * 0.04);
         if (static_cast<int>(i) == pressed_ && st.enabled) canvas.fillRoundedRect(face, size_ * 0.12, kBarPressed);
         const Color ink = st.enabled ? kBarIcon : kBarDisabled;
+        if (btn.glyph.empty()) {
+            canvas.drawText(face, btn.label, size_ * 0.36, ink, Canvas::Font::Ui);
+            continue;
+        }
         const double labelH = size_ * 0.26;
         canvas.drawText(rect(face.minX, face.minY, face.maxX, face.maxY - labelH), btn.glyph, size_ * 0.42, ink,
                         Canvas::Font::Icons);

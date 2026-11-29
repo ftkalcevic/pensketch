@@ -43,6 +43,7 @@ std::optional<Vec2> InkController::eraserCursor() const {
 }
 
 void InkController::handle(const PenEvent& e) {
+    lastEventMs_ = e.timeMs;
     // Palm rejection: fingers never interrupt the pen, and are ignored
     // entirely unless touch drawing is switched on.
     if (e.kind == PointerKind::Touch) {
@@ -132,6 +133,13 @@ void InkController::begin(const PenEvent& e) {
         drag_.emplace(doc_.geometry(), doc_.constraints(), *h, e.pos);
         drag_->setSnap(cont.snapMm, snapDrag && !(e.buttons & kButtonBarrel));
         changes_ |= kChangeSelection;
+    } else if (tool_ == Tool::Select && hitTextAt(e.pos) &&
+               !hitPrimitive(doc_.geometry(), e.pos, handleRadiusMm * 0.5)) {
+        // Press on a text: drag it (a tap selects it).
+        mode_ = Mode::DraggingText;
+        dragText_ = *hitTextAt(e.pos);
+        dragTextGrab_ = e.pos;
+        dragTextBefore_ = doc_.texts();
     } else if (tool_ == Tool::Select) {
         mode_ = Mode::Lassoing;
         lasso_.assign(1, e.pos);
@@ -162,6 +170,16 @@ void InkController::extend(const PenEvent& e) {
     } else if (mode_ == Mode::Lassoing) {
         if (lasso_.empty() || lasso_.back() != e.pos) lasso_.push_back(e.pos);
         changes_ |= kChangeSelection;
+    } else if (mode_ == Mode::DraggingText) {
+        std::vector<TextItem> t = dragTextBefore_;
+        const Vec2 d = e.pos - dragTextGrab_;
+        for (auto& x : t)
+            if (x.id == dragText_) {
+                if (x.attachedTo) x.attachedTo->offset = x.attachedTo->offset + d;
+                else x.anchor = x.anchor + d;
+            }
+        doc_.setTexts(std::move(t));
+        changes_ |= kChangeDocument;
     } else if (mode_ == Mode::Dragging && drag_) {
         drag_->setSnap(cont.snapMm, snapDrag && !(e.buttons & kButtonBarrel));  // the barrel button suspends it
         drag_->moveTo(e.pos);
@@ -192,7 +210,31 @@ void InkController::eraseAlong(Vec2 a, Vec2 b) {
 }
 
 void InkController::finish() {
-    if (mode_ == Mode::Drawing) {
+    if (mode_ == Mode::Drawing && tool_ == Tool::Text) {
+        const bool tap = !active_.points.empty() && active_.bounds().width() <= tapMaxMm &&
+                         active_.bounds().height() <= tapMaxMm;
+        if (tap && writing_.empty()) {
+            // Nothing being written: a tap asks for a text box (or to edit the text there).
+            const Vec2 p = active_.points.front().pos;
+            TextEditRequest r;
+            r.at = p;
+            if (auto id = hitTextAt(p)) {
+                r.edit = *id;
+                r.at = textAnchor(*doc_.findText(*id));
+            }
+            editRequest_ = r;
+        } else if (!active_.points.empty()) {
+            // Part of the writing (a dot over an i is a tap too).
+            if (recognized_) {
+                recognized_ = false;  // more writing: guess again after the next pause
+                candidates_.clear();
+            }
+            writing_.push_back(std::move(active_));
+            lastWriteMs_ = lastEventMs_;
+        }
+        active_ = Stroke{};
+        changes_ |= kChangeActiveStroke | kChangeText;
+    } else if (mode_ == Mode::Drawing) {
         const bool tap = !active_.points.empty() &&
                          distance(active_.points.front().pos, active_.points.back().pos) <= tapMaxMm &&
                          active_.bounds().width() <= tapMaxMm && active_.bounds().height() <= tapMaxMm;
@@ -214,6 +256,14 @@ void InkController::finish() {
         changes_ |= kChangeEraser;
     } else if (mode_ == Mode::Lassoing) {
         finishLasso();
+    } else if (mode_ == Mode::DraggingText) {
+        const bool moved = !(doc_.texts() == dragTextBefore_);
+        if (moved) undo_.pushApplied(std::make_unique<TextCommand>("Move text", dragTextBefore_, doc_.texts()));
+        selectedText_ = dragText_;
+        selectedPrimitive_ = 0;
+        selection_.clear();
+        dragText_ = 0;
+        changes_ |= kChangeSelection | (moved ? kChangeDocument : 0u);
     } else if (mode_ == Mode::Dragging && drag_) {
         const PrimitiveId id = drag_->handle().id;
         if (drag_->moved()) {
@@ -361,6 +411,10 @@ void InkController::abort() {
     } else if (mode_ == Mode::Lassoing) {
         lasso_.clear();
         changes_ |= kChangeSelection;
+    } else if (mode_ == Mode::DraggingText) {
+        doc_.setTexts(dragTextBefore_);
+        dragText_ = 0;
+        changes_ |= kChangeDocument;
     } else if (mode_ == Mode::Dragging) {
         if (drag_ && drag_->moved()) {
             doc_.setGeometry(dragBeforeG_, dragBeforeC_);
@@ -374,7 +428,7 @@ void InkController::abort() {
 void InkController::cancel() {
     if (mode_ == Mode::Drawing || mode_ == Mode::Lassoing) {
         abort();
-    } else if (mode_ == Mode::Erasing || mode_ == Mode::Dragging) {
+    } else if (mode_ == Mode::Erasing || mode_ == Mode::Dragging || mode_ == Mode::DraggingText) {
         finish();  // keep what was erased (or where it was dragged), as one undo step
     }
 }
@@ -413,7 +467,13 @@ void InkController::clear() {
 void InkController::setTool(Tool t) {
     if (t == tool_) return;
     cancel();
+    if (tool_ == Tool::Text && !writing_.empty()) {
+        // Leaving the Text tool: unrecognized writing stays as sketch ink.
+        if (recognized_ && !candidates_.empty()) acceptWriting(0);
+        else writingToInk();
+    }
     tool_ = t;
+    if (t != Tool::Select) selectedText_ = 0;
     if (t != Tool::Select) {
         selectedPrimitive_ = 0;
         selectedPieces_.clear();
@@ -431,6 +491,7 @@ void InkController::clearSelection() {
     selectedPrimitive_ = 0;
     selectedPieces_.clear();
     activeControl_ = -1;
+    selectedText_ = 0;
     changes_ |= kChangeSelection;
 }
 
@@ -452,6 +513,7 @@ bool InkController::handleAt(Vec2 p) const {
 bool InkController::tappableAt(Vec2 p) const {
     if (suggestionAt(p)) return true;
     if (tool_ != Tool::Select) return false;
+    if (hitTextAt(p)) return true;
     if (constraintLabelsShown &&
         hitConstraintLabel(doc_.geometry(), doc_.constraints(), p, constraintLabelOffsetMm, constraintLabelRadiusMm))
         return true;
@@ -469,6 +531,7 @@ bool InkController::tapAt(Vec2 p) {
     changes_ |= kChangeSelection;
     selectedPieces_.clear();
     activeControl_ = -1;
+    selectedText_ = 0;
     if (auto pid = hitPrimitive(doc_.geometry(), p, handleRadiusMm)) {
         if (*pid == selectedPrimitive_) return cycleSelectedShape();  // a second tap steps its shape on
         selectedPrimitive_ = *pid;
@@ -476,6 +539,11 @@ bool InkController::tapAt(Vec2 p) {
         return true;
     }
     selectedPrimitive_ = 0;
+    if (auto tid = hitTextAt(p)) {
+        selectedText_ = *tid;
+        selection_.clear();
+        return true;
+    }
     // Tap a stroke to add it to (or remove it from) the selection.
     const StrokeId id = nearestStroke(doc_, p, labelRadiusMm, curve);
     if (id) {
@@ -650,6 +718,10 @@ void InkController::dropStaleState() {
     if (selection_.size() != before) changes_ |= kChangeSelection;
     if (selectedPrimitive_ && !doc_.findPrimitive(selectedPrimitive_)) {
         selectedPrimitive_ = 0;
+        changes_ |= kChangeSelection;
+    }
+    if (selectedText_ && !doc_.findText(selectedText_)) {
+        selectedText_ = 0;
         changes_ |= kChangeSelection;
     }
     if (const Primitive* sp = doc_.findPrimitive(selectedPrimitive_);

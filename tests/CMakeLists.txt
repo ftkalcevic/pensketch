@@ -26,9 +26,12 @@ add_executable(pensketch_tests
   test_edit.cpp
   test_spline.cpp
   test_snap.cpp
+  test_text.cpp
+  test_help.cpp
 )
 target_link_libraries(pensketch_tests PRIVATE pensketch_core)
-target_compile_definitions(pensketch_tests PRIVATE PENSKETCH_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+target_compile_definitions(pensketch_tests PRIVATE PENSKETCH_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
+                                                   PENSKETCH_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME pensketch_tests COMMAND pensketch_tests)
 
 add_executable(pensketch_fitdump fitdump.cpp)

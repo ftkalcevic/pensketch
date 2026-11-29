@@ -63,11 +63,12 @@ curve; editing converted shapes. Fixed first: tapping a suggestion label
 with a finger panned instead of switching it. Details are in "Step 2a as
 built" below.
 
-### 2b. Text - planned
+### 2b. Text - in progress
 
 Text for labelling things on the sketch now, and for dimensions later.
 Three ways in: write it with the pen, type it, or use the on-screen keyboard.
-Details are in "Step 2b plan: text" below.
+The plan is in "Step 2b plan: text" below, what is built so far in "Step 2b
+as built".
 
 ### 3. Into Alibre through the API
 
@@ -580,6 +581,60 @@ a tap on the selected curve already steps its shape on. Each is one undo step.
 Dragging several pieces at once, typed dimensions, merging more than two
 lines or arcs in one go, a point-on-curve constraint, and snapping to
 intersections.
+
+## Step 2b as built (so far)
+
+Decisions (Frank's questions answered with defaults until he says
+otherwise): a 1 s pause finishes a word, and there is a Done button; the
+handwriting stays on screen until a guess is picked; typed text is 3.5 mm.
+
+- **Text items** (core `text`): text, top-left anchor, height in mm, an
+  optional attachment to a piece (a label), and the handwriting it came
+  from. Drawn with DirectWrite at that height, so they zoom with the sketch.
+  File format version 4 adds a `texts` array (versions 1 to 3 still load).
+  Clear all takes text too; undo brings it back.
+- **Text tool** (T, ribbon Tools > Text, Sketch menu): the pen writes text.
+  Strokes are held, not added to the sketch, and drawn in blue. After a 1 s
+  pause (or Done on the bar) they go to the recognizer; the bar then shows
+  up to five guesses as buttons with the words on them, plus Keep ink and
+  Cancel. Picking a guess (or Enter for the best one) makes a text item
+  where it was written, at about the size it was written, keeping the ink.
+  More writing after the guesses appear is read again after the next pause.
+  Esc cancels. Leaving the tool takes the best guess, or keeps unread
+  writing as ink.
+- **Typing**: in the Text tool, a tap with nothing being written opens a
+  text box there (a real Windows edit box, so the keyboard, Windows 11's pen
+  writing into text boxes, and the touch keyboard all work); the app also
+  asks Windows to show the touch keyboard (`InputPane::TryShow`). Enter or
+  tapping elsewhere keeps it, Esc cancels. A tap on a text edits it.
+  Shortcut keys are off while the box is open.
+- **Labels**: a new text whose box is within 12 mm of a piece's end, middle
+  or centre is attached to that point and moves with the piece; a dashed
+  leader joins them when the text sits away from it.
+- **Select tool**: tap a text to select it (dashed box); drag to move it
+  (an attached label keeps its new offset); the bar has Edit, To ink (back to
+  the handwriting) and Delete; Del deletes. Lasso some strokes and the bar
+  offers "To text" (and Clean up): written-by-mistake ink becomes text, one
+  undo step.
+- **Recognizers** (`windows/src/text_input`): the app uses the Tablet PC
+  recognizer (COM, synchronous, alternatives, and a "number" mode for
+  dimensions later). The WinRT recognizer is built in too, run on a worker
+  thread. Options > Handwriting test runs both (and the number mode) on the
+  selected strokes, the writing in progress, or all un-cleaned-up strokes,
+  and shows the guesses and timings with a Copy button: that is the trial on
+  Frank's handwriting. First run on the desktop, a written "13": both
+  recognizers read "13" first, in about 170 ms each; the "number" mode gave
+  much the same list (still offering "1B"), so dimensions may need their own
+  filtering of the guesses (keep only ones that parse as numbers).
+- Tests (core, with a fake recognizer): text bounds and hits, save/load with
+  ink and attachment, writing recognized after the pause and picked (size,
+  place, undo, back to ink), more writing re-read, keep as ink / cancel /
+  leaving the tool, tap for a text box and typed labels following their
+  piece, edit and delete with undo, Select drag and delete, lassoed ink to
+  text, clear all.
+
+Not yet: picking writing out of a mixed sketch automatically (InkAnalyzer),
+rotated text, and dimensions.
 
 ## Step 2b plan: text
 

@@ -75,6 +75,7 @@ std::vector<Stroke> Document::takeAll() {
     out.swap(strokes_);
     geometry_.clear();
     constraints_.clear();
+    texts_.clear();
     ++revision_;
     return out;
 }
@@ -113,6 +114,21 @@ void Document::setGeometry(std::vector<Primitive> geometry, std::vector<Constrai
         if (c.id == 0) c.id = nextConstraintId_++;
     geometry_ = std::move(geometry);
     constraints_ = std::move(constraints);
+    ++revision_;
+}
+
+const TextItem* Document::findText(TextId id) const {
+    for (const auto& t : texts_)
+        if (t.id == id) return &t;
+    return nullptr;
+}
+
+void Document::setTexts(std::vector<TextItem> texts) {
+    for (const auto& t : texts)
+        if (t.id >= nextTextId_) nextTextId_ = t.id + 1;
+    for (auto& t : texts)
+        if (t.id == 0) t.id = nextTextId_++;
+    texts_ = std::move(texts);
     ++revision_;
 }
 

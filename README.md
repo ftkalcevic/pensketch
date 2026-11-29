@@ -25,6 +25,18 @@ ctest --preset vs2022-x64-debug
 build\vs2022-x64\windows\Debug\pensketch.exe
 ```
 
+## User guide
+
+[docs/help.html](docs/help.html) describes everything: the ribbon, the
+floating bars, menus and keys, clean up, editing, splines, snapping and text.
+In the app, the **Help** button on the ribbon (or F1) opens it in your browser.
+
+GitHub shows `.html` files as source rather than as a page. To read the guide
+online, GitHub Pages has to be switched on for this repository (Settings >
+Pages > Deploy from a branch: `master`, folder `/docs`); it is then at
+<https://ftkalcevic.github.io/pensketch/help.html>, which is also where the
+app looks if it can't find a local copy.
+
 ## Using it on a tablet
 
 Everything can be done with the pen or a finger, with no keyboard: a ribbon
