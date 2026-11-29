@@ -31,6 +31,11 @@ add_library(pensketch_core STATIC
   src/ink_dimension.cpp
   src/ink_constrain.cpp
   src/mirror.cpp
+  src/math3d.cpp
+  src/camera3d.cpp
+  src/solid.cpp
+  src/ellipse.cpp
+  src/sketch3d.cpp
 )
 target_include_directories(pensketch_core PUBLIC include)
 target_compile_features(pensketch_core PUBLIC cxx_std_17)

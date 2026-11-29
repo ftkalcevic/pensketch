@@ -91,13 +91,136 @@ A few simple cues that keep sketching free-form:
 These map onto Alibre dimensions and constraints. Whether to add standard
 parts (bearings, motors) gets decided after this step.
 
-### 5. 3D from sketches (proposed, not yet agreed)
+### 5. Step 3D: freehand 3D sketches, interpreted (confirmed, Frank, Nov 2026)
 
-Start with boxes and cylinders drawn in an isometric view, plus extrude and
-revolve gestures on 2D profiles (for example a half-profile against a
-centreline, revolved into a shaft). Then try reconstruction by optimisation
-if those work well. Like the other geometry work, this lives in the core. The
-algorithm survey is in the discussion.
+Frank chose freehand 3D: draw a 3D object on the page as on paper, then
+**3D clean up** interprets the drawing into solids, the way Clean up turns
+ink into lines and arcs. The 3D lives in this app; Alibre only on export
+("bridge"). The 2D side is frozen except for bug fixes and what 3D needs (it
+becomes the profile and face sketcher for 3D).
+
+The pipeline for 3D clean up:
+1. 2D clean up of the strokes: lines and (new) ellipses.
+2. The three axis directions of the drawing: cluster the line angles
+   (isometric / axonometric first: verticals and about plus and minus 30
+   degrees; vanishing points for perspective later).
+3. Label each edge with its axis (or "other" for sloped edges).
+4. Junctions into a graph; vertex depths by least squares with edge-on-axis,
+   parallel and square constraints (Lipson and Shpitalni style optimisation),
+   lengths at true scale.
+5. Ellipses into circles in the plane square to an axis (their tilt says
+   which face): cylinders, bosses, holes.
+6. Faces from cycles in the graph, then a solid (box, extruded outline,
+   cylinder; holes as cuts).
+7. Shown as a preview with alternatives where the drawing is ambiguous
+   (Necker cube: which way the box faces), to accept or reject like
+   constraint suggestions.
+
+Order of work:
+1. Core 3D model and the 3D view: done (milestone 1, below).
+2. 3D clean up for boxes and orthogonal shapes (blocks, L shapes, steps),
+   and cylinders: done (milestone 2, below).
+3. Holes and bosses from ellipses on faces.
+4. Dimensions on 3D edges, then the Alibre bridge (each body a part: a
+   sketch and an extrude or revolve; placed in an assembly).
+5. Later: perspective drawings, sloped faces, revolved shapes from a half
+   outline, sketching on a face of a solid in the 3D view.
+
+### Frank's sample 3D sketches (tests/data/frank_3d_samples.json)
+
+Set 1, five objects, 31 strokes (`docs/images/frank-3d-samples.png`):
+a cube in isometric style, a smaller cube and a long box in oblique
+(cabinet) style (front face square-on, depth edges at about 40 to 50
+degrees), an upright cylinder, and a wedge (triangular prism). Visible
+edges only, no hidden lines. Mostly one edge per stroke, a few strokes with
+two or three edges (corners are found), gaps and overshoots of 2 to 5 mm at
+corners, wobble up to 2 to 3 mm, and one stray tap. The cylinder's top
+ellipse is one closed stroke; its bottom is a shallow front half-ellipse.
+Today's 2D Clean up gets every straight edge right, splits the multi-edge
+strokes at their corners, but turns the top ellipse into lines and a small
+arc and the bottom half-ellipse into a line: ellipse fitting is needed.
+
+Set 2 (tests/data/frank_3d_samples2.json, `docs/images/frank-3d-samples2.png`),
+six objects in 42 strokes, all isometric: an L block whose whole top outline
+is one wobbly stroke, a step (an L lying down) with multi-corner strokes, a
+box with a small hole on top, a thin plate with a hole (an outer ellipse and
+the hole's inner wall as a partial ellipse), a lying cylinder whose end
+ellipse is drawn in the same stroke as its top line, and a cube with a hole
+(the hole's inner wall shown). Visible edges only, a stray tap or two.
+
+What this changes for milestone 2:
+- Find the axis directions from the drawing (clusters of line angles), not
+  assume isometric: oblique drawings have one axis horizontal on the page.
+  Vertical is vertical in every sample.
+- Make the extrusion the main shape: a face outline plus parallel edges
+  going back covers the boxes, the long box and the wedge (whose outline
+  has a sloped edge). Boxes are just four-sided extrusions.
+- Join corners with a bigger tolerance (about 5 mm) than 2D Clean up.
+- Ellipses and half-ellipses early (the cylinder), paired by the lines
+  joining them.
+- Hidden faces from visible ones (parallel and symmetric completion).
+- These samples become the regression tests for 3D clean up.
+
+### Step 3D, milestone 2 as built: 3D clean up
+
+- `ellipse` (core): direct least-squares ellipse fit (Fitzgibbon, in Halir
+  and Flusser's stable form), with distance, how far round the points go
+  and closed / open. 2D Clean up is unchanged (it doesn't use ellipses yet);
+  3D clean up uses them: whole strokes, or the first or last few pieces of
+  a stroke that goes round (a cylinder's end drawn on into its side).
+- `sketch3d` (core): strokes to straight edges (the 2D fitter) and
+  ellipses; objects by what touches what (7 mm); per object, the axis
+  directions from clusters of edge angles (vertical is Z; a near-horizontal
+  cluster means oblique: X across, Y going back; otherwise X down to the
+  right, Y up to the right; a missing one borrowed from the page or
+  mirrored); corners joined, edges labelled (15 degrees, upright a little
+  looser), edges drawn in two pieces or with a wobble at a corner merged;
+  3D corners from the axis edges by breadth first then relaxation (least
+  squares), corners on sloped edges lifted into their face. The extrusion
+  axis is the one whose visible end face is a closed outline with the most
+  corners and fewest sloped edges (then most edges, then Z). Boxes are
+  four-cornered square outlines. Cylinders: a closed ellipse with two
+  parallel side lines from it (radius from the ellipse's width, length from
+  the sides, axis Z if upright, else X or Y). Leftover small shapes inside a
+  body's outline count as holes (noted, not cut). Lengths at full drawn
+  length (isometric drawing, cavalier oblique); the cabinet reading halves
+  oblique depths. Each body is placed in the world where it was drawn, on
+  the ground.
+- App: **3D clean up** (3D group, Ctrl+Shift+C) reads the selected strokes
+  or every stroke not yet read. Each body found shows its recovered edges
+  over the ink (hidden dashed) and a 3D label: tap for half depth (oblique),
+  off, on. Enter adds them (solids, strokes marked `solid` and faded, one
+  undo step) and shows the 3D view; Esc drops them.
+- Results on Frank's samples (tests/data/frank_3d_samples.json and
+  frank_3d_samples2.json): all 11 objects read. Set 1: cube (box, about
+  51 x 39 x 43), oblique cube (box, depth 25), upright cylinder (r 22, 54
+  long), long oblique box (15 x 82 x 20), wedge (triangular prism). Set 2:
+  L block (six-sided extrusion), step (six-sided extrusion), box with a hole
+  (box + hole), plate with a hole (thin box + hole), lying cylinder (along X,
+  r 16.5, 71 long), cube with a hole (box + hole).
+- Not yet (milestone 3 on): cutting holes and adding bosses, cylinders on a
+  face (a boss on a box as one part), Necker flips (seen from below),
+  sloped faces other than an extruded outline's, perspective drawings, and
+  the per-object choice of which way an oblique drawing's depth goes.
+
+### Step 3D, milestone 1 as built: the 3D model and view
+
+- Core (portable): `math3d` (Vec3, quaternions, 4x4 matrices, bounds),
+  `camera3d` (orbits a target: yaw about Z, pitch; orthographic at true size
+  or perspective; project / unproject; orbit, pan, zoom about a point, fit;
+  standard views iso, front, top, right), `solid` (polyhedra with planar
+  faces: box, extruded outline; cylinders; tessellation with crease and
+  silhouette edges; drawing: flat shading and visible edges, painter's
+  order over small pieces so stacked solids sort right; ground grid; axis
+  triad). Solids live in the Document (`setSolids`, undo with
+  `SolidsCommand`) and the file (version 7, optional `solids`).
+- Rendering goes through the same Direct2D canvas as the page (no Direct3D
+  yet): exact enough for separate convex solids; a depth buffer (Direct3D
+  11) comes in when solids overlap or are cut.
+- App: ribbon **3D** group (Sketch, 3D, Fit, Iso, Front, Top, Right,
+  Perspective, Test solid), F3 / F4 / Home. Pen or one finger turns the
+  view, pen with the barrel button moves it, two fingers move and pinch to
+  zoom, mouse left drag turns, right drag moves, wheel zooms.
 
 ## Step 1 as built
 
@@ -198,8 +321,8 @@ they were developed and tested.
 
 - Lower latency: a flip-model swap chain with a waitable object, front-buffer
   style drawing and prediction. Measure first by filming the screen in slow motion.
-- Partial erasing (cutting strokes), selection and moving strokes.
-- Touch gestures for pan and zoom.
+- Partial erasing (cutting strokes). (Selecting strokes, and touch pan and
+  zoom, are done.)
 
 ## Step 2 as built
 
@@ -707,7 +830,7 @@ handwriting stays on screen until a guess is picked; typed text is 3.5 mm.
   and mirroring dimensions and text.
 
 Not yet: picking writing out of a mixed sketch automatically (InkAnalyzer),
-rotated text, dimensions, and (Frank, later) a slider or spinner for the
+rotated text, and (Frank, later) a slider or spinner for the
 text size alongside the size list.
 
 ## Step 2b plan: text

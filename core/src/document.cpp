@@ -132,6 +132,25 @@ void Document::setTexts(std::vector<TextItem> texts) {
     ++revision_;
 }
 
+bool Document::setStrokeSolid(StrokeId id, SolidId solid) {
+    for (auto& s : strokes_)
+        if (s.id == id) {
+            s.solid = solid;
+            ++revision_;
+            return true;
+        }
+    return false;
+}
+
+void Document::setSolids(std::vector<Solid> solids) {
+    for (const auto& s : solids)
+        if (s.id >= nextSolidId_) nextSolidId_ = s.id + 1;
+    for (auto& s : solids)
+        if (s.id == 0) s.id = nextSolidId_++;
+    solids_ = std::move(solids);
+    ++revision_;
+}
+
 bool Document::isConverted(StrokeId id) const {
     for (const auto& p : geometry_)
         if (p.from(id)) return true;

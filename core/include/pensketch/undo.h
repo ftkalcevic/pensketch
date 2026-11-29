@@ -94,6 +94,42 @@ private:
     std::vector<Constraint> afterC_;
 };
 
+// Replaces the 3D solids.
+class SolidsCommand final : public Command {
+public:
+    SolidsCommand(std::string name, std::vector<Solid> before, std::vector<Solid> after)
+        : name_(std::move(name)), before_(std::move(before)), after_(std::move(after)) {}
+    void apply(Document& doc) override { doc.setSolids(after_); }
+    void revert(Document& doc) override { doc.setSolids(before_); }
+    std::string name() const override { return name_; }
+
+private:
+    std::string name_;
+    std::vector<Solid> before_;
+    std::vector<Solid> after_;
+};
+
+// Marks strokes as read into solids (3D clean up), or back.
+class MarkStrokesCommand final : public Command {
+public:
+    explicit MarkStrokesCommand(std::vector<std::pair<StrokeId, SolidId>> marks) : marks_(std::move(marks)) {}
+    void apply(Document& doc) override {
+        before_.clear();
+        for (const auto& [id, solid] : marks_) {
+            const Stroke* s = doc.find(id);
+            before_.push_back({id, s ? s->solid : 0});
+            doc.setStrokeSolid(id, solid);
+        }
+    }
+    void revert(Document& doc) override {
+        for (const auto& [id, solid] : before_) doc.setStrokeSolid(id, solid);
+    }
+    std::string name() const override { return "Mark strokes"; }
+
+private:
+    std::vector<std::pair<StrokeId, SolidId>> marks_, before_;
+};
+
 // Several commands as one undo step (a stroke and the geometry it joined).
 class CompositeCommand final : public Command {
 public:

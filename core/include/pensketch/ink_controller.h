@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "pensketch/constraints.h"
+#include "pensketch/sketch3d.h"
 #include "pensketch/continuation.h"
 #include "pensketch/document.h"
 #include "pensketch/edit.h"
@@ -319,6 +320,30 @@ public:
     // they hold. One undo step. Returns how many were added.
     int acceptSuggestions();
     void dismissSuggestions();
+
+    // ---- 3D clean up ----
+    // Reads the selected strokes (or every stroke not yet read) as 3D
+    // objects; each one found becomes a 3D suggestion, shown on the page,
+    // switched with a tap on its label (on, cabinet depth for an oblique
+    // drawing, off), added by acceptSuggestions (solids, and the strokes
+    // marked as read; one undo step). Returns how many were found.
+    struct Suggestion3D {
+        Body3D body;
+        std::optional<Body3D> cabinet;  // the half-depth reading (oblique only)
+        int state = 0;                  // 0 on, 1 on with cabinet depth, 2 off
+        const Body3D& shown() const { return state == 1 && cabinet ? *cabinet : body; }
+    };
+    int cleanUp3D();
+    const std::vector<Suggestion3D>& suggestions3d() const { return suggestions3d_; }
+    bool toggleSuggestion3DAt(Vec2 p);
+    int accept3D();  // done by acceptSuggestions; returns solids added
+    // True once after 3D suggestions were accepted (the app shows the 3D view).
+    bool takeAccepted3D() {
+        const bool r = accepted3d_;
+        accepted3d_ = false;
+        return r;
+    }
+    Interpret3DOptions interpret3d;
     // Suggests constraints for what changed: the selected piece(s), else the
     // pieces the last drag moved, else everything. Returns how many.
     int suggestNow();
@@ -428,6 +453,8 @@ private:
     std::vector<PrimitiveId> mirrorIds_;
     std::optional<int> mirrorResult_;
     std::vector<PrimitiveId> lastChanged_;  // the pieces the last drag moved
+    std::vector<Suggestion3D> suggestions3d_;
+    bool accepted3d_ = false;
     std::optional<ConstrainRequest> constrainRequest_;
     std::optional<DimensionResult> symmetricResult_;
     PrimitiveId symA_ = 0, symB_ = 0;

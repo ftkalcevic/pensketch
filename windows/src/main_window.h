@@ -15,6 +15,7 @@
 #include "display_metrics.h"
 #include "text_input.h"
 #include "pensketch/action_bar.h"
+#include "pensketch/camera3d.h"
 #include "pensketch/document.h"
 #include "pensketch/ink_controller.h"
 #include "pensketch/pen_stats.h"
@@ -124,6 +125,23 @@ private:
     // Panning with the right or middle mouse button.
     bool panning_ = false;
     POINT panLast_{};
+
+    // ---- The 3D view ----
+    bool view3d_ = false;
+    Camera3D cam_;
+    struct NavPointer {
+        Vec2 last;
+        bool pen = false;
+        bool barrel = false;
+    };
+    std::map<UINT32, NavPointer> nav_;  // pointers turning, moving or zooming the 3D view
+    bool mouseOrbit_ = false;           // left button dragging in the 3D view
+    POINT mouseLast_{};
+    bool navPointer(UINT msg, WPARAM wp, LPARAM lp);  // true = the 3D view took it
+    void setView3d(bool on);
+    void fit3d();
+    void sync3dViewport();
+    void addTestSolid();
 
     Ribbon ribbon_;
     ActionBar bar_;

@@ -10,6 +10,7 @@
 
 #include "pensketch/constraints.h"
 #include "pensketch/primitive.h"
+#include "pensketch/solid.h"
 #include "pensketch/stroke.h"
 #include "pensketch/text.h"
 
@@ -70,6 +71,14 @@ public:
     void setTexts(std::vector<TextItem> texts);
     TextId newTextId() { return nextTextId_++; }
 
+    // ---- 3D ----
+    const std::vector<Solid>& solids() const { return solids_; }
+    // Replaces all solids. Zero ids are assigned.
+    void setSolids(std::vector<Solid> solids);
+    // Marks a stroke as read into a solid (0: not). False if there's no such stroke.
+    bool setStrokeSolid(StrokeId id, SolidId solid);
+    SolidId newSolidId() { return nextSolidId_++; }
+
     // True when some geometry was fitted from this stroke.
     bool isConverted(StrokeId id) const;
 
@@ -83,7 +92,9 @@ private:
     std::vector<Primitive> geometry_;
     std::vector<Constraint> constraints_;
     std::vector<TextItem> texts_;
+    std::vector<Solid> solids_;
     TextId nextTextId_ = 1;
+    SolidId nextSolidId_ = 1;
     StrokeId nextId_ = 1;
     PrimitiveId nextPrimitiveId_ = 1;
     ConstraintId nextConstraintId_ = 1;

@@ -72,6 +72,26 @@ Version 2 adds two optional arrays. Version 1 files (strokes only) still load.
 Constraints that refer to missing geometry are dropped on load. Geometry
 coordinates are rounded to 0.0001 mm.
 
+## Solids (version 7)
+
+Version 7 adds an optional `solids` array: the 3D bodies (world mm, Z up),
+written only when there are some.
+
+```json
+ "solids": [
+  {"id": 1, "type": "polyhedron", "vertices": [[0,0,0],[80,0,0],[80,50,0],[0,50,0],[0,0,10],[80,0,10],[80,50,10],[0,50,10]],
+   "faces": [[3,2,1,0],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]]},
+  {"id": 2, "type": "cylinder", "base": [22,25,10], "axis": [0,0,1], "radius": 12, "height": 20}
+ ]
+```
+
+| Field | Meaning |
+|---|---|
+| `type` | `polyhedron` (planar faces) or `cylinder`. Readers skip types they don't know |
+| `vertices`, `faces` | Polyhedron: corner positions, and each face as corner indices, counter-clockwise seen from outside (planar, convex for now) |
+| `base`, `axis`, `radius`, `height` | Cylinder: the centre of one end, the unit direction to the other end, and its size |
+| `strokes[].solid` | Optional: the id of the solid 3D clean up read this stroke into (it is shown faded and not read again) |
+
 ## More constraints and construction (version 6)
 
 Version 6 adds:

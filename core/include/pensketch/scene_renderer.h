@@ -75,6 +75,10 @@ public:
                          const std::vector<Vec2>& labelPositions, const ViewTransform& view) const;
     // What accepting the suggestions would give (InkController::preview()):
     // a lighter dashed line over the geometry.
+    // 3D clean up's suggestions: each body's edges back on the page (hidden
+    // ones dashed and lighter) and its label.
+    void drawSuggestions3D(Canvas& canvas, const std::vector<InkController::Suggestion3D>& s,
+                           const ViewTransform& view) const;
     void drawPreview(Canvas& canvas, const std::vector<Primitive>& preview, const ViewTransform& view) const;
     void drawLasso(Canvas& canvas, const std::vector<Vec2>& lasso, const ViewTransform& view) const;
     void drawEraserCursor(Canvas& canvas, Vec2 docPos, double radiusMm,

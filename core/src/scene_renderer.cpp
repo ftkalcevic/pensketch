@@ -42,7 +42,7 @@ std::size_t SceneRenderer::drawDocument(Canvas& canvas, const Document& doc, con
     for (const auto& s : doc.strokes()) {
         if (!visibleDoc.empty() && !s.bounds().inflated(s.style.widthMm).intersects(visibleDoc)) continue;
         const bool selected = std::find(selection.begin(), selection.end(), s.id) != selection.end();
-        const bool converted = mode != DisplayMode::Ink && doc.isConverted(s.id);
+        const bool converted = mode != DisplayMode::Ink && (doc.isConverted(s.id) || s.solid != 0);
         if (converted && mode == DisplayMode::Geometry && !selected) continue;
         drawStroke(canvas, s, view,
                    selected    ? selectionColor
@@ -163,6 +163,21 @@ void SceneRenderer::drawSuggestions(Canvas& canvas, const Document& doc, const s
         const Vec2 at = view.toScreen(labels[i]);
         canvas.strokePolyline({anchor, at}, col, 1.0, false);
         canvas.drawLabel(at, labelRadiusPx, constraintSymbol(s.constraint.type), Color{1, 1, 1, 1}, col);
+    }
+}
+
+void SceneRenderer::drawSuggestions3D(Canvas& canvas, const std::vector<InkController::Suggestion3D>& list,
+                                      const ViewTransform& view) const {
+    for (const auto& s : list) {
+        const Body3D& b = s.shown();
+        const bool on = s.state != 2;
+        const Color col = on ? suggestionColor : rejectedColor;
+        const Color faint{col.r, col.g, col.b, col.a * 0.55f};
+        for (const auto& e : b.hidden)
+            canvas.strokeDashedPolyline({view.toScreen(e[0]), view.toScreen(e[1])}, faint, 1.2, false);
+        for (const auto& e : b.visible)
+            canvas.strokePolyline({view.toScreen(e[0]), view.toScreen(e[1])}, col, on ? 2.2 : 1.2, false);
+        canvas.drawLabel(view.toScreen(b.labelAt), labelRadiusPx, s.state == 1 ? "\xC2\xBD" : "3D", Color{1, 1, 1, 1}, col);
     }
 }
 

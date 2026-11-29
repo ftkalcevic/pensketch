@@ -95,6 +95,7 @@ json::Value documentToJson(const Document& doc) {
         js.set("width", roundTo(s.style.widthMm, 1e-4));
         js.set("color", s.style.color.toHex());
         if (s.construction) js.set("construction", true);  // version 6
+        if (s.solid) js.set("solid", static_cast<unsigned long long>(s.solid));  // version 7
         json::Array pts;
         pts.reserve(s.points.size());
         for (const auto& p : s.points) pts.push_back(pointToJson(p));
@@ -208,6 +209,37 @@ json::Value documentToJson(const Document& doc) {
         texts.push_back(std::move(jt));
     }
     root.set("texts", std::move(texts));
+
+    // Version 7: 3D solids (only written when there are some).
+    if (!doc.solids().empty()) {
+        auto v3 = [](Vec3 v) { return json::Array{roundTo(v.x, 1e-4), roundTo(v.y, 1e-4), roundTo(v.z, 1e-4)}; };
+        json::Array solids;
+        for (const Solid& s : doc.solids()) {
+            json::Value js;
+            js.set("id", static_cast<unsigned long long>(s.id));
+            if (s.kind == SolidKind::Cylinder) {
+                js.set("type", "cylinder");
+                js.set("base", v3(s.base));
+                js.set("axis", json::Array{roundTo(s.axis.x, 1e-9), roundTo(s.axis.y, 1e-9), roundTo(s.axis.z, 1e-9)});
+                js.set("radius", roundTo(s.radius, 1e-4));
+                js.set("height", roundTo(s.height, 1e-4));
+            } else {
+                js.set("type", "polyhedron");
+                json::Array vs;
+                for (const Vec3& v : s.vertices) vs.push_back(v3(v));
+                js.set("vertices", std::move(vs));
+                json::Array fs;
+                for (const auto& f : s.faces) {
+                    json::Array jf;
+                    for (int i : f) jf.push_back(static_cast<double>(i));
+                    fs.push_back(std::move(jf));
+                }
+                js.set("faces", std::move(fs));
+            }
+            solids.push_back(std::move(js));
+        }
+        root.set("solids", std::move(solids));
+    }
     return root;
 }
 
@@ -253,6 +285,7 @@ Document documentFromJson(const json::Value& root) {
                 bad("a stroke color is not #rrggbb");
         }
         if (const json::Value* cv = js.find("construction")) s.construction = cv->isBool() && cv->asBool();
+        if (js.find("solid")) s.solid = idFrom(js, "solid");
         const json::Value& pts = require(js, "points");
         if (!pts.isArray()) bad("stroke points are not an array");
         for (const auto& jp : pts.asArray()) {
@@ -409,6 +442,55 @@ Document documentFromJson(const json::Value& root) {
         }
     }
     doc.setTexts(std::move(texts));
+
+    // Version 7: 3D solids (optional).
+    if (const json::Value* sv = root.find("solids")) {
+        if (!sv->isArray()) bad("\"solids\" is not an array");
+        auto v3 = [](const json::Value& v, const char* what) {
+            if (!v.isArray() || v.asArray().size() != 3) bad(std::string(what) + " is not [x, y, z]");
+            const auto& a = v.asArray();
+            return Vec3{number(a[0], what), number(a[1], what), number(a[2], what)};
+        };
+        std::vector<Solid> solids;
+        for (const auto& js : sv->asArray()) {
+            if (!js.isObject()) bad("a solid is not an object");
+            Solid s;
+            s.id = idFrom(js, "id");
+            const json::Value& type = require(js, "type");
+            if (!type.isString()) bad("a solid type is not a string");
+            if (type.asString() == "cylinder") {
+                s.kind = SolidKind::Cylinder;
+                s.base = v3(require(js, "base"), "a cylinder base");
+                s.axis = normalized(v3(require(js, "axis"), "a cylinder axis"));
+                s.radius = number(require(js, "radius"), "a cylinder radius");
+                s.height = number(require(js, "height"), "a cylinder height");
+                if (!(s.radius > 0) || !(s.height > 0) || length(s.axis) < 0.5) bad("a cylinder has no size");
+            } else if (type.asString() == "polyhedron") {
+                s.kind = SolidKind::Polyhedron;
+                const json::Value& vs = require(js, "vertices");
+                if (!vs.isArray()) bad("solid vertices are not an array");
+                for (const auto& v : vs.asArray()) s.vertices.push_back(v3(v, "a solid vertex"));
+                const json::Value& fs = require(js, "faces");
+                if (!fs.isArray()) bad("solid faces are not an array");
+                for (const auto& f : fs.asArray()) {
+                    if (!f.isArray()) bad("a solid face is not an array");
+                    std::vector<int> face;
+                    for (const auto& i : f.asArray()) {
+                        const double d = number(i, "a face vertex index");
+                        if (d < 0 || d >= static_cast<double>(s.vertices.size()) || d != std::floor(d))
+                            bad("a face refers to a vertex that isn't there");
+                        face.push_back(static_cast<int>(d));
+                    }
+                    if (face.size() < 3) bad("a solid face has fewer than 3 corners");
+                    s.faces.push_back(std::move(face));
+                }
+            } else {
+                continue;  // a kind of solid this version doesn't know: skipped
+            }
+            solids.push_back(std::move(s));
+        }
+        doc.setSolids(std::move(solids));
+    }
     return doc;
 }
 

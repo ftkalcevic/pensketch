@@ -105,6 +105,16 @@ enum CommandId : int {
     kCmdSuggest,
     kCmdAutoSuggest,
     kCmdMirror,
+    kCmdViewSketch = 1200,
+    kCmdView3D,
+    kCmdFit3D,
+    kCmdViewIso,
+    kCmdViewFront,
+    kCmdViewTop,
+    kCmdViewRight,
+    kCmdPerspective,
+    kCmdTestSolid,
+    kCmdCleanUp3D,
 };
 
 constexpr wchar_t kHelpUrl[] = L"https://ftkalcevic.github.io/pensketch/help.html";
@@ -140,6 +150,18 @@ HMENU buildMenu() {
     HMENU view = CreatePopupMenu();
     AppendMenuW(view, MF_STRING, kCmdReadout, L"Pen &readout\tF2");
     AppendMenuW(view, MF_STRING, kCmdFullScreen, L"&Full screen\tF11");
+    AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(view, MF_STRING, kCmdViewSketch, L"S&ketch (the page)\tF3");
+    AppendMenuW(view, MF_STRING, kCmdView3D, L"&3D view\tF4");
+    AppendMenuW(view, MF_STRING, kCmdFit3D, L"3D: fit everything\tHome");
+    AppendMenuW(view, MF_STRING, kCmdViewIso, L"3D: isometric");
+    AppendMenuW(view, MF_STRING, kCmdViewFront, L"3D: front");
+    AppendMenuW(view, MF_STRING, kCmdViewTop, L"3D: top");
+    AppendMenuW(view, MF_STRING, kCmdViewRight, L"3D: right");
+    AppendMenuW(view, MF_STRING, kCmdPerspective, L"3D: perspective");
+    AppendMenuW(view, MF_STRING, kCmdTestSolid, L"3D: add a test solid");
+    AppendMenuW(view, MF_STRING, kCmdCleanUp3D, L"3D clean up (read 3D drawings into solids)\tCtrl+Shift+C");
+    AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(view, MF_STRING, kCmdZoomIn, L"Zoom &in\tCtrl+=");
     AppendMenuW(view, MF_STRING, kCmdZoomOut, L"Zoom &out\tCtrl+-");
     AppendMenuW(view, MF_STRING, kCmdResetView, L"&Reset zoom\tCtrl+0");
@@ -230,6 +252,10 @@ HACCEL buildAccelerators() {
         {FCONTROL | FVIRTKEY, VK_DELETE, kCmdClear},
         {FVIRTKEY, VK_F2, kCmdReadout},
         {FVIRTKEY, VK_F11, kCmdFullScreen},
+        {FVIRTKEY, VK_F3, kCmdViewSketch},
+        {FVIRTKEY, VK_F4, kCmdView3D},
+        {FVIRTKEY, VK_HOME, kCmdFit3D},
+        {FCONTROL | FSHIFT | FVIRTKEY, 'C', kCmdCleanUp3D},
         {FVIRTKEY, VK_F1, kCmdHelp},
         {FCONTROL | FVIRTKEY, 'B', kCmdBold},
         {FCONTROL | FVIRTKEY, 'D', kCmdDimension},
@@ -305,6 +331,16 @@ std::vector<RibbonGroup> buildRibbonGroups() {
                   {kCmdZoomOut, "Zoom out", glyph(0xE71F)},
                   {kCmdResetView, "100%", glyph(0xE9A6)},
                   {kCmdFullScreen, "Full screen", glyph(0xE740)}}},
+        {"3D", {{kCmdCleanUp3D, "3D clean up", glyph(0xF158)},
+                {kCmdViewSketch, "Sketch", glyph(0xEE56)},
+                {kCmdView3D, "3D", glyph(0xF158)},
+                {kCmdFit3D, "Fit", glyph(0xE9A6)},
+                {kCmdViewIso, "Iso", glyph(0xE809)},
+                {kCmdViewFront, "Front", glyph(0xE8A1)},
+                {kCmdViewTop, "Top", glyph(0xE80A)},
+                {kCmdViewRight, "Right", glyph(0xE8A0)},
+                {kCmdPerspective, "Perspective", glyph(0xE7B3)},
+                {kCmdTestSolid, "Test solid", glyph(0xE7B8)}}},
         {"Options", {{kCmdAutoJoin, "Auto join", glyph(0xE71B)},
                      {kCmdSnap, "Snap", glyph(0xE7C9)},
                      {kCmdAutoSuggest, "Auto suggest", glyph(0xE945)},
@@ -487,7 +523,12 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_POINTERENTER:
         case WM_POINTERLEAVE:
         case WM_POINTERCAPTURECHANGED: {
-            if (ribbonPointer(msg, wp, lp) || barPointer(msg, wp, lp) || touchGesture(msg, wp, lp)) return 0;
+            if (ribbonPointer(msg, wp, lp)) return 0;
+            if (view3d_) {
+                if (navPointer(msg, wp, lp)) return 0;
+                break;
+            }
+            if (barPointer(msg, wp, lp) || touchGesture(msg, wp, lp)) return 0;
             int samples = 0;
             if (input_ && input_->translatePointer(msg, wp, lp, view_, events, samples)) {
                 if (samples > 0) stats_.addMessage(input_->nowMs(), samples);
@@ -500,7 +541,28 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP:
         case WM_MOUSEMOVE:
-            if (ribbonMouse(msg, wp, lp) || barMouse(msg, lp)) return 0;
+            if (ribbonMouse(msg, wp, lp)) return 0;
+            if (view3d_) {
+                // Left drag turns the view; right or middle drag moves it (below).
+                const POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                if (msg == WM_LBUTTONDOWN) {
+                    mouseOrbit_ = true;
+                    mouseLast_ = p;
+                    SetCapture(hwnd_);
+                } else if (msg == WM_LBUTTONUP && mouseOrbit_) {
+                    mouseOrbit_ = false;
+                    ReleaseCapture();
+                } else if (msg == WM_MOUSEMOVE && (mouseOrbit_ || panning_)) {
+                    const double dx = p.x - (mouseOrbit_ ? mouseLast_.x : panLast_.x);
+                    const double dy = p.y - (mouseOrbit_ ? mouseLast_.y : panLast_.y);
+                    if (mouseOrbit_) cam_.orbit(dx, dy);
+                    else cam_.pan(dx, dy);
+                    mouseLast_ = panLast_ = p;
+                    InvalidateRect(hwnd_, nullptr, FALSE);
+                }
+                return 0;
+            }
+            if (barMouse(msg, lp)) return 0;
             if (panning_ && msg == WM_MOUSEMOVE) {
                 const POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 view_.panBy({static_cast<double>(p.x - panLast_.x), static_cast<double>(p.y - panLast_.y)});
@@ -848,6 +910,18 @@ bool MainWindow::barMouse(UINT msg, LPARAM lp) {
 
 void MainWindow::onMouseWheel(WPARAM wp, LPARAM lp, bool horizontal) {
     const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+    if (view3d_) {
+        // The wheel zooms the 3D view about the pointer.
+        POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        ScreenToClient(hwnd_, &p);
+        if (!horizontal) {
+            sync3dViewport();
+            cam_.zoomAbout({static_cast<double>(p.x), static_cast<double>(p.y)},
+                           std::pow(1.1, delta / static_cast<double>(WHEEL_DELTA)));
+        }
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return;
+    }
     if (!horizontal && (GET_KEYSTATE_WPARAM(wp) & MK_CONTROL)) {
         POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};  // screen coordinates
         ScreenToClient(hwnd_, &p);
@@ -882,7 +956,31 @@ void MainWindow::onPaint() {
         renderer_.drawDocument(canvas_, doc_, view_, screen, ink_.selection());
         canvas_.endCache();
     }
-    if (canvas_.beginFrame(kPaper)) {
+    if (view3d_ && canvas_.beginFrame(kPaper)) {
+        // The 3D view: the solids, a ground grid and an axis triad; the ribbon on top.
+        sync3dViewport();
+        canvas_.fillRect(screen, kPaper);
+        drawGround(canvas_, cam_, 200.0, 10.0);
+        drawSolids(canvas_, doc_.solids(), cam_);
+        const double s = view_.dpi() / 96.0;
+        drawAxisTriad(canvas_, cam_, {50.0 * s, rc.bottom - 50.0 * s}, 34.0 * s);
+        if (doc_.solids().empty()) {
+            canvas_.drawText(L"3D view: no solids yet. Test solid (3D group) adds one to look at; drag to turn, "
+                             L"two fingers or right-drag to move, pinch or the wheel to zoom.",
+                             10.f * static_cast<float>(s), static_cast<float>(ribbon_.height()) + 8.f * static_cast<float>(s),
+                             900.f * static_cast<float>(s), kText);
+        } else if (showReadout_) {
+            wchar_t line[200];
+            std::swprintf(line, 200, L"3D view   %zu solid%s   %s   %.2f px/mm   F3 back to the sketch",
+                          doc_.solids().size(), doc_.solids().size() == 1 ? L"" : L"s",
+                          cam_.perspective ? L"perspective" : L"orthographic (true size)", cam_.scale);
+            canvas_.drawText(line, 10.f * static_cast<float>(s), static_cast<float>(ribbon_.height()) + 8.f * static_cast<float>(s),
+                             900.f * static_cast<float>(s), kText);
+        }
+        bar_.hide();
+        ribbon_.draw(canvas_, [this](int id) { return commandState(id); });
+        canvas_.endFrame();
+    } else if (canvas_.beginFrame(kPaper)) {
         if (const Stroke* s = ink_.activeStroke()) renderer_.drawStroke(canvas_, *s, view_);
         renderer_.drawLasso(canvas_, ink_.lasso(), view_);
         // Handwriting waiting to be read as text, and a selected text's box.
@@ -901,6 +999,7 @@ void MainWindow::onPaint() {
                                   view_.toScreen({b.maxX, b.maxY}), view_.toScreen({b.minX, b.maxY})};
             canvas_.strokeDashedPolyline(box, renderer_.selectionColor, 1.5, true);
         }
+        if (!ink_.suggestions3d().empty()) renderer_.drawSuggestions3D(canvas_, ink_.suggestions3d(), view_);
         if (!ink_.suggestions().empty()) {
             // What Enter would give, as a lighter dashed line, under the labels.
             const auto& preview = ink_.preview();
@@ -1025,6 +1124,46 @@ void MainWindow::onCommand(int id) {
             if (ink_.addControlPoint()) status_ = L"Added a control point (the shape is kept).";
             break;
         case kCmdFullScreen: toggleFullScreen(); break;
+        case kCmdViewSketch: setView3d(false); break;
+        case kCmdView3D: setView3d(true); break;
+        case kCmdFit3D:
+            if (!view3d_) setView3d(true);
+            fit3d();
+            break;
+        case kCmdViewIso:
+        case kCmdViewFront:
+        case kCmdViewTop:
+        case kCmdViewRight:
+            if (!view3d_) setView3d(true);
+            cam_.setView(id == kCmdViewIso     ? Camera3D::StandardView::Iso
+                         : id == kCmdViewFront ? Camera3D::StandardView::Front
+                         : id == kCmdViewTop   ? Camera3D::StandardView::Top
+                                               : Camera3D::StandardView::Right);
+            fit3d();
+            break;
+        case kCmdPerspective:
+            cam_.perspective = !cam_.perspective;
+            fit3d();
+            break;
+        case kCmdTestSolid: addTestSolid(); break;
+        case kCmdCleanUp3D: {
+            if (view3d_) setView3d(false);
+            syncInkScale();
+            const int n = ink_.cleanUp3D();
+            if (n == 0) {
+                status_ = L"No 3D objects found. Draw boxes, extruded shapes or cylinders in isometric or oblique view "
+                          L"(verticals upright), visible edges only.";
+            } else {
+                std::wstring names;
+                for (const auto& sg : ink_.suggestions3d()) {
+                    if (!names.empty()) names += L", ";
+                    names += widenUtf8(sg.body.name());
+                }
+                status_ = std::to_wstring(n) + L" found (" + names +
+                          L"). Tap a 3D label to switch it (oblique: then half depth), Enter adds them, Esc drops them.";
+            }
+            break;
+        }
         case kCmdScreenInfo:
             applyDpiSizes();  // fresh facts, in case monitors changed
             showScreenInfo(hwnd_, screenInfoReport(hwnd_, display_, settings_));
@@ -1189,7 +1328,14 @@ void MainWindow::onCommand(int id) {
                 ink_.acceptWriting(0);
                 break;
             }
-            if (!ink_.suggestions().empty()) {
+            if (!ink_.suggestions3d().empty() && ink_.suggestions().empty()) {
+                const int n = ink_.acceptSuggestions();
+                status_ = n == 0 ? L"No 3D suggestions were switched on." : L"Solids added: F3 goes back to the page.";
+                if (ink_.takeAccepted3D()) {
+                    setView3d(true);
+                    fit3d();
+                }
+            } else if (!ink_.suggestions().empty()) {
                 const int n = ink_.acceptSuggestions();
                 status_ = n == 0 ? L"No suggestions were switched on."
                           : ink_.lastSolve().converged
@@ -1250,7 +1396,7 @@ void MainWindow::onCommand(int id) {
                 ink_.cancelPairDimension();
                 status_.clear();
             } else if (ink_.writingPending()) ink_.cancelWriting();
-            else if (!ink_.suggestions().empty()) ink_.dismissSuggestions();
+            else if (!ink_.suggestions().empty() || !ink_.suggestions3d().empty()) ink_.dismissSuggestions();
             else if (!ink_.selection().empty() || ink_.selectedPrimitive()) ink_.clearSelection();
             else ink_.setTool(Tool::Draw);
             break;
@@ -1581,6 +1727,122 @@ void MainWindow::chooseConstraint(const InkController::ConstrainRequest& r) {
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
+// ---- The 3D view ----
+
+void MainWindow::sync3dViewport() {
+    RECT rc;
+    GetClientRect(hwnd_, &rc);
+    const double top = ribbon_.height();
+    cam_.centre = {0.5 * rc.right, 0.5 * (top + rc.bottom)};
+    cam_.viewportHeight = std::max(1.0, rc.bottom - top);
+}
+
+void MainWindow::setView3d(bool on) {
+    if (on == view3d_) return;
+    ink_.cancel();
+    view3d_ = on;
+    nav_.clear();
+    if (on) {
+        static bool framed = false;  // the first time: frame what there is
+        if (!framed) {
+            framed = true;
+            fit3d();
+        }
+    }
+    canvas_.invalidateCache();
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void MainWindow::fit3d() {
+    sync3dViewport();
+    Box3 b;
+    for (const auto& s : doc_.solids()) {
+        const Box3 sb = s.bounds();
+        b.add(sb.min);
+        b.add(sb.max);
+    }
+    if (b.empty()) {  // nothing yet: a 100 mm cube's worth of space around the origin
+        b.add({-50, -50, 0});
+        b.add({50, 50, 50});
+    }
+    RECT rc;
+    GetClientRect(hwnd_, &rc);
+    cam_.fit(b, rc.right, std::max(1.0, rc.bottom - ribbon_.height()));
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void MainWindow::addTestSolid() {
+    // A plate with a boss on top and a motor-like cylinder lying beside it.
+    std::vector<Solid> after = doc_.solids();
+    Solid plate = Solid::box({0, 0, 0}, {80, 50, 10});
+    Solid boss = Solid::cylinder({22, 25, 10}, {0, 0, 1}, 12, 20);
+    Solid motor = Solid::cylinder({42, 25, 22}, {1, 0, 0}, 12, 34);
+    for (Solid* s : {&plate, &boss, &motor}) {
+        s->id = doc_.newSolidId();
+        after.push_back(*s);
+    }
+    undo_.execute(std::make_unique<SolidsCommand>("Test solid", doc_.solids(), after), doc_);
+    if (!view3d_) setView3d(true);
+    fit3d();
+    updateTitle();
+}
+
+bool MainWindow::navPointer(UINT msg, WPARAM wp, LPARAM lp) {
+    const UINT32 id = GET_POINTERID_WPARAM(wp);
+    const Vec2 p = clientPoint(lp);
+    switch (msg) {
+        case WM_POINTERDOWN: {
+            NavPointer np;
+            np.last = p;
+            POINTER_INPUT_TYPE type = PT_POINTER;
+            GetPointerType(id, &type);
+            if (type == PT_PEN) {
+                np.pen = true;
+                POINTER_PEN_INFO pi{};
+                if (GetPointerPenInfo(id, &pi)) np.barrel = (pi.penFlags & PEN_FLAG_BARREL) != 0;
+            }
+            nav_[id] = np;
+            return true;
+        }
+        case WM_POINTERUPDATE: {
+            auto it = nav_.find(id);
+            if (it == nav_.end()) return true;  // hovering: nothing to do
+            sync3dViewport();
+            if (nav_.size() >= 2) {
+                // Two fingers: move with their middle, zoom with their spread.
+                auto a = nav_.begin();
+                auto b = std::next(a);
+                const Vec2 oldMid = (a->second.last + b->second.last) * 0.5;
+                const double oldGap = distance(a->second.last, b->second.last);
+                it->second.last = p;
+                const Vec2 mid = (a->second.last + b->second.last) * 0.5;
+                const double gap = distance(a->second.last, b->second.last);
+                cam_.pan(mid.x - oldMid.x, mid.y - oldMid.y);
+                if (oldGap > 1.0 && gap > 1.0) cam_.zoomAbout(mid, gap / oldGap);
+            } else {
+                const Vec2 d = p - it->second.last;
+                it->second.last = p;
+                if (it->second.pen) {
+                    POINTER_PEN_INFO pi{};
+                    if (GetPointerPenInfo(id, &pi)) it->second.barrel = (pi.penFlags & PEN_FLAG_BARREL) != 0;
+                }
+                // One finger or the pen turns the view; the pen with its barrel button moves it.
+                if (it->second.barrel) cam_.pan(d.x, d.y);
+                else cam_.orbit(d.x, d.y);
+            }
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return true;
+        }
+        case WM_POINTERUP:
+        case WM_POINTERLEAVE:
+        case WM_POINTERCAPTURECHANGED:
+            nav_.erase(id);
+            return true;
+        default:
+            return true;  // enter and the rest: the 3D view keeps them
+    }
+}
+
 void MainWindow::updateMenu() {
     updateTextControls();
     if (!menu_) return;
@@ -1591,7 +1853,8 @@ void MainWindow::updateMenu() {
                                  kCmdPieceUnconstrain, kCmdPieceDelete, kCmdPieceToSpline, kCmdSnap,
                                  kCmdPointAdd,   kCmdPointDelete, kCmdToolText, kCmdStrokesToText, kCmdBold,
                                  kCmdItalic,     kCmdDimension, kCmdDimTo, kCmdFullScreen,
-                                 kCmdConstrain, kCmdConstruction, kCmdPieceConstruction, kCmdAutoSuggest, kCmdMirror};
+                                 kCmdConstrain, kCmdConstruction, kCmdPieceConstruction, kCmdAutoSuggest, kCmdMirror,
+                                 kCmdViewSketch, kCmdView3D, kCmdPerspective};
     for (int id : kItems) {
         const RibbonButtonState st = commandState(id);
         EnableMenuItem(menu_, static_cast<UINT>(id), MF_BYCOMMAND | (st.enabled ? MF_ENABLED : MF_GRAYED));
@@ -1608,7 +1871,8 @@ RibbonButtonState MainWindow::commandState(int id) const {
         case kCmdSelectAll:
         case kCmdCleanUp: st.enabled = !doc_.empty(); break;
         case kCmdAccept:
-        case kCmdRejectAll: st.enabled = !ink_.suggestions().empty(); break;
+        case kCmdRejectAll: st.enabled = !ink_.suggestions().empty() || !ink_.suggestions3d().empty(); break;
+        case kCmdCleanUp3D: st.enabled = !doc_.empty(); break;
         case kCmdReadout: st.checked = showReadout_; break;
         case kCmdTouchDraws: st.checked = ink_.touchDraws; break;
         case kCmdAutoJoin: st.checked = ink_.autoJoin; break;
@@ -1656,6 +1920,9 @@ RibbonButtonState MainWindow::commandState(int id) const {
         case kCmdDimension: st.enabled = ink_.canDimensionSelected(); break;
         case kCmdDimTo: st.enabled = ink_.canStartPairDimension(); break;
         case kCmdFullScreen: st.checked = fullScreen_; break;
+        case kCmdViewSketch: st.checked = !view3d_; break;
+        case kCmdView3D: st.checked = view3d_; break;
+        case kCmdPerspective: st.checked = cam_.perspective; break;
         case kCmdDimDriven:
             for (const auto& c : doc_.constraints())
                 if (c.id == ink_.selectedDimension()) st.checked = c.driven;

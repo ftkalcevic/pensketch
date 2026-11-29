@@ -52,11 +52,13 @@ struct Stroke {
     StrokeStyle style;
     std::vector<StrokePoint> points;
     bool construction = false;  // drawn for construction: its geometry is construction geometry
+    std::uint64_t solid = 0;    // read into this solid by 3D clean up (0: not)
 
     Rect bounds() const;  // of the centre line (not including width)
 
     bool operator==(const Stroke& o) const {
-        return id == o.id && style == o.style && points == o.points && construction == o.construction;
+        return id == o.id && style == o.style && points == o.points && construction == o.construction &&
+               solid == o.solid;
     }
 };
 

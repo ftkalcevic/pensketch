@@ -1,4 +1,5 @@
 #include "pensketch/ink_controller.h"
+#include "pensketch/undo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -260,7 +261,7 @@ void InkController::finish() {
         const bool tap = !active_.points.empty() &&
                          distance(active_.points.front().pos, active_.points.back().pos) <= tapMaxMm &&
                          active_.bounds().width() <= tapMaxMm && active_.bounds().height() <= tapMaxMm;
-        if (tap && !suggestions_.empty() && toggleSuggestionAt(active_.points.front().pos)) {
+        if (tap && (!suggestions_.empty() || !suggestions3d_.empty()) && toggleSuggestionAt(active_.points.front().pos)) {
             active_.points.clear();  // the tap was for a label, not ink
         }
         lastJoin_.reset();
@@ -650,7 +651,7 @@ bool InkController::tappableAt(Vec2 p) const {
 }
 
 bool InkController::tapAt(Vec2 p) {
-    if (!suggestions_.empty() && toggleSuggestionAt(p)) return true;
+    if ((!suggestions_.empty() || !suggestions3d_.empty()) && toggleSuggestionAt(p)) return true;
     if (tool_ != Tool::Select) return false;
     if (pickingSecond()) {
         if (auto pid = hitPrimitive(doc_.geometry(), p, handleRadiusMm)) pickSecond(*pid, PointRef::Whole);
@@ -1009,6 +1010,7 @@ std::optional<std::size_t> InkController::suggestionAt(Vec2 p) const {
 }
 
 bool InkController::toggleSuggestionAt(Vec2 p) {
+    if (toggleSuggestion3DAt(p)) return true;
     const auto hit = suggestionAt(p);
     if (!hit) return false;
     const std::size_t best = *hit;
@@ -1024,6 +1026,7 @@ void InkController::setAllSuggestions(bool accepted) {
 
 int InkController::acceptSuggestions() {
     cancel();
+    const int solids = suggestions3d_.empty() ? 0 : accept3D();
     std::vector<Constraint> cons = doc_.constraints();
     int added = 0;
     for (const auto& s : suggestions_) {
@@ -1035,13 +1038,69 @@ int InkController::acceptSuggestions() {
     }
     suggestions_.clear();
     changes_ |= kChangeSuggestions;
-    if (added == 0) return 0;
+    if (added == 0) return solids;
     std::vector<Primitive> geom = doc_.geometry();
     lastSolve_ = solveConstraints(geom, cons);
     undo_.execute(std::make_unique<GeometryCommand>("Accept constraints", doc_.geometry(),
                                                     doc_.constraints(), geom, cons),
                   doc_);
     changes_ |= kChangeDocument;
+    return added;
+}
+
+int InkController::cleanUp3D() {
+    cancel();
+    std::vector<Stroke> use;
+    for (const auto& s : doc_.strokes()) {
+        const bool chosen = selection_.empty() ? s.solid == 0 : isSelected(s.id);
+        if (chosen) use.push_back(s);
+    }
+    suggestions3d_.clear();
+    Interpret3DOptions o = interpret3d;
+    o.fit = fit;
+    for (auto& b : interpret3D(use, o)) {
+        Suggestion3D sg;
+        sg.cabinet = cabinetVersion(use, b, o);
+        sg.body = std::move(b);
+        suggestions3d_.push_back(std::move(sg));
+    }
+    changes_ |= kChangeSuggestions;
+    return static_cast<int>(suggestions3d_.size());
+}
+
+bool InkController::toggleSuggestion3DAt(Vec2 p) {
+    const double r = tapRadiusMm > 0 ? tapRadiusMm : labelRadiusMm * 1.3;
+    for (auto& s : suggestions3d_) {
+        if (distance(p, s.body.labelAt) > r) continue;
+        // On -> (cabinet depth, if oblique) -> off -> on.
+        s.state = s.state == 0 ? (s.cabinet ? 1 : 2) : s.state == 1 ? 2 : 0;
+        changes_ |= kChangeSuggestions;
+        return true;
+    }
+    return false;
+}
+
+int InkController::accept3D() {
+    std::vector<Solid> after = doc_.solids();
+    std::vector<std::pair<StrokeId, SolidId>> marks;
+    int added = 0;
+    for (const auto& s : suggestions3d_) {
+        if (s.state == 2) continue;
+        Solid solid = s.shown().solid;
+        solid.id = doc_.newSolidId();
+        after.push_back(solid);
+        for (StrokeId id : s.shown().strokes) marks.push_back({id, solid.id});
+        ++added;
+    }
+    suggestions3d_.clear();
+    changes_ |= kChangeSuggestions;
+    if (added == 0) return 0;
+    std::vector<std::unique_ptr<Command>> parts;
+    parts.push_back(std::make_unique<SolidsCommand>("3D clean up", doc_.solids(), after));
+    parts.push_back(std::make_unique<MarkStrokesCommand>(marks));
+    undo_.execute(std::make_unique<CompositeCommand>("3D clean up", std::move(parts)), doc_);
+    changes_ |= kChangeDocument;
+    accepted3d_ = true;
     return added;
 }
 
@@ -1067,6 +1126,10 @@ int InkController::suggestNow() {
 }
 
 void InkController::dismissSuggestions() {
+    if (!suggestions3d_.empty()) {
+        suggestions3d_.clear();
+        changes_ |= kChangeSuggestions;
+    }
     if (suggestions_.empty()) return;
     suggestions_.clear();
     changes_ |= kChangeSuggestions;

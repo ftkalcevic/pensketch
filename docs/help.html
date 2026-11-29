@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -71,6 +71,8 @@
   <a href="#constraints">Constraints</a>
   <a href="#construction">Construction lines</a>
   <a href="#mirror">Mirror</a>
+  <a href="#view3d">The 3D view</a>
+  <a href="#cleanup3d">3D clean up</a>
   <a href="#dimensions">Dimensions</a>
   <a href="#text">Text and labels</a>
   <a href="#views">Views and the readout</a>
@@ -147,6 +149,21 @@
   <tr><td class="btn" data-button="Constrain">Constrain</td><td>From the selected piece (or the end, middle or centre you tapped on it) to a second one you tap next, then pick what holds: tangent, parallel, perpendicular, equal, symmetric, coincident, concentric; the same line twice for horizontal or vertical. See <a href="#constraints">Constraints</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>K</kbd></td></tr>
   <tr><td class="btn" data-button="Mirror">Mirror</td><td>Mirrors the selected piece(s) across a line you tap next: copies that stay mirror images of the originals. See <a href="#mirror">Mirror</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd></td></tr>
   <tr><td class="btn" data-button="Suggest">Suggest</td><td>Suggests constraints for what changed: the selected piece(s), else what the last drag moved, else everything. Tap labels to switch them, then Accept or Reject.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>G</kbd></td></tr>
+</table>
+
+<h3 id="ribbon-3d">3D</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-button="3D clean up">3D clean up</td><td>Reads the 3D drawings on the page (the selected strokes, or every stroke not read yet) into solids, shown as suggestions. See <a href="#cleanup3d">3D clean up</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd></td></tr>
+  <tr><td class="btn" data-button="Sketch">Sketch</td><td>Back to the page: ink, geometry and everything above.</td><td class="key"><kbd>F3</kbd></td></tr>
+  <tr><td class="btn" data-button="3D">3D</td><td>The 3D view of the sketch's solids. See <a href="#view3d">The 3D view</a>.</td><td class="key"><kbd>F4</kbd></td></tr>
+  <tr><td class="btn" data-button="Fit">Fit</td><td>Frames all the solids without turning the view (or a 100&nbsp;mm space when there are none).</td><td class="key"><kbd>Home</kbd></td></tr>
+  <tr><td class="btn" data-button="Iso">Iso</td><td>The isometric view, from the front right and above, framed.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Front">Front</td><td>Straight at the front (looking along +Y), framed.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Top">Top</td><td>Straight down, framed.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Right">Right</td><td>Straight at the right side (looking along &minus;X), framed.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Perspective">Perspective</td><td>On: perspective, as the eye sees it. Off (the default): orthographic, at true size like the page.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Test solid">Test solid</td><td>For now: adds a plate with a boss and a lying cylinder, to try the 3D view. Undo removes it.</td><td class="key"></td></tr>
 </table>
 
 <h3 id="ribbon-view">View</h3>
@@ -396,6 +413,43 @@
 <p>The copies are ordinary pieces (with mirrored ink), selected afterwards, and tied to the originals by symmetric constraints: ends and circle centres mirror each other about the line, and arcs and circles keep the same radius. So the two sides stay mirror images: drag, dimension or constrain one side and the other follows. Joins and constraints among the mirrored pieces are copied too (level and upright only when the mirror line is itself level or upright). A point on the mirror line isn't doubled: the copy meets the original there, and the point stays on the line; a line lying along the mirror line, or a circle centred on it, isn't copied. So half a profile drawn against a centre line mirrors into one closed shape. One undo step.</p>
 <p>To let one side differ, delete a symmetric label (<b>Labels</b> on, tap it) or use <b>Free</b> on a piece. Dimensions and text aren't mirrored yet.</p>
 
+<h2 id="view3d">The 3D view</h2>
+<p>The start of 3D: <b>3D</b> (or <kbd>F4</kbd>) shows the sketch's solids, shaded, with their edges and outlines, over a 10&nbsp;mm grid on the ground (X red, Y green; Z is up), and an axis triad in the corner. <b>Sketch</b> (<kbd>F3</kbd>) goes back to the page. Solids come from <a href="#cleanup3d">3D clean up</a> (and, for trying the view, <b>Test solid</b>).</p>
+<figure>
+  <img src="images/help-3d-view.png" alt="A shaded plate with an upright boss and a cylinder lying on it, in the isometric 3D view over a ground grid">
+  <figcaption>Test solid in the 3D view (isometric, orthographic).</figcaption>
+</figure>
+<table>
+  <tr><th>Input</th><th>In the 3D view</th></tr>
+  <tr><td class="btn">Pen or one finger</td><td>Drag to turn the view about its middle.</td></tr>
+  <tr><td class="btn">Pen with the barrel button</td><td>Drag to move the view.</td></tr>
+  <tr><td class="btn">Two fingers</td><td>Move together to move the view; pinch to zoom.</td></tr>
+  <tr><td class="btn">Mouse</td><td>Left drag turns, right or middle drag moves, the wheel zooms about the pointer.</td></tr>
+</table>
+<p>Solids are saved in the sketch file (format version 7). Undo covers adding them.</p>
+
+<h2 id="cleanup3d">3D clean up</h2>
+<p>Draw a 3D object on the page the way you would on paper, then tap <b>3D clean up</b> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>). It reads what it can into solids:</p>
+<ul>
+  <li><b>Boxes</b> and <b>extruded shapes</b>: an outline (a rectangle, an L, a triangle...) and the parallel edges going back. Plates, blocks, L brackets, steps and wedges.</li>
+  <li><b>Cylinders</b>: an ellipse for one end and two parallel side lines (upright or lying down). The far end can be drawn as a half ellipse, a line, or left out.</li>
+  <li><b>Holes</b> drawn on a face (an ellipse, or a small closed shape) are noticed and kept with the body, but not cut yet.</li>
+</ul>
+<p>Draw in <b>isometric</b> style (verticals upright, the other two directions at about &plusmn;30&deg;) or <b>oblique</b> style (the front face square-on, depth edges going back at an angle). Verticals must be upright. Draw only the edges you can see; the hidden ones are worked out. One edge per stroke is easiest, but strokes that turn corners are fine, and corners may have small gaps or overshoots (up to about 7&nbsp;mm). Each drawn object is read on its own, so different objects can use different styles.</p>
+<p>Each object found gets a <b>3D</b> label and its edges drawn over the ink (hidden edges dashed). Tap the label to switch it off; for an oblique drawing the first tap reads the depth at <b>half</b> length (&frac12;: cabinet style, where depth is drawn halved) instead of full length (cavalier, the default), the next tap switches it off, and the next back on. <b>Enter</b> (Accept) adds the switched-on ones as solids and shows the 3D view; <b>Esc</b> (Reject) drops them. The strokes used are kept and shown faded, and aren't read again. Undo takes it all back in one step.</p>
+<figure>
+  <img src="images/help-cleanup3d.png" alt="3D clean up suggestions over a hand-drawn box, cylinder and wedge, with the recovered edges drawn over the ink and the hidden ones dashed">
+  <figcaption>3D clean up on hand-drawn objects: each gets a 3D label and its recovered edges (hidden ones dashed).</figcaption>
+</figure>
+<figure>
+  <img src="images/help-cleanup3d-result.png" alt="The same objects as shaded solids in the 3D view">
+  <figcaption>After Enter: the solids in the 3D view.</figcaption>
+</figure>
+<figure>
+  <img src="images/help-cleanup3d-result2.png" alt="An L block, a step, a lying cylinder, a cube, a plate and a box as shaded solids">
+  <figcaption>A second sheet: L block, step (an L lying down), lying cylinder, and boxes and a plate whose holes are noted but not cut yet.</figcaption>
+</figure>
+
 <h2 id="dimensions">Dimensions</h2>
 <p>Select a piece (Select tool, tap it) and tap <b>Dimension</b> on its bar (or the ribbon's Sketch group, or <kbd>Ctrl</kbd>+<kbd>D</kbd>). A line gets its <b>length</b>; an arc or circle its <b>radius</b>.</p>
 <pre>  length:   |&lt;------ 40 mm ------&gt;|
@@ -460,7 +514,7 @@
   <tr><td class="btn">File</td><td>New <kbd>Ctrl</kbd>+<kbd>N</kbd>, Open <kbd>Ctrl</kbd>+<kbd>O</kbd>, Save <kbd>Ctrl</kbd>+<kbd>S</kbd>, Save As <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, Exit</td></tr>
   <tr><td class="btn">Edit</td><td>Undo <kbd>Ctrl</kbd>+<kbd>Z</kbd>, Redo <kbd>Ctrl</kbd>+<kbd>Y</kbd> (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>), Clear all <kbd>Ctrl</kbd>+<kbd>Del</kbd></td></tr>
   <tr><td class="btn">Sketch</td><td>Draw <kbd>D</kbd>, Select <kbd>S</kbd>, Erase <kbd>E</kbd>, Text <kbd>T</kbd>, Selected strokes: to text, Text style (Font, Size, Bigger <kbd>Ctrl</kbd>+<kbd>]</kbd>, Smaller <kbd>Ctrl</kbd>+<kbd>[</kbd>, Bold <kbd>Ctrl</kbd>+<kbd>B</kbd>, Italic <kbd>Ctrl</kbd>+<kbd>I</kbd>), Select all <kbd>Ctrl</kbd>+<kbd>A</kbd>, Clean up <kbd>C</kbd>, Accept suggestions <kbd>Enter</kbd>, Reject all <kbd>Esc</kbd>; Selected piece: next shape <kbd>L</kbd>, make it (Line or circle, Arc, Spline, None), Selected pieces: join into one spline <kbd>P</kbd>, Spline: add a control point, Spline: delete the picked control point <kbd>Del</kbd>, Selected piece: merge with neighbour <kbd>M</kbd>, remove constraints, delete <kbd>Del</kbd>, Dimension <kbd>Ctrl</kbd>+<kbd>D</kbd>, Dimension to <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, Constrain <kbd>Ctrl</kbd>+<kbd>K</kbd>, Suggest <kbd>Ctrl</kbd>+<kbd>G</kbd>, Mirror <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>, Selected piece: construction or not, Draw construction lines</td></tr>
-  <tr><td class="btn">View</td><td>Pen readout <kbd>F2</kbd>, Zoom in <kbd>Ctrl</kbd>+<kbd>=</kbd>, Zoom out <kbd>Ctrl</kbd>+<kbd>-</kbd>, Reset zoom <kbd>Ctrl</kbd>+<kbd>0</kbd>, Thinner pen <kbd>[</kbd>, Thicker pen <kbd>]</kbd>, Fingers draw, Show ink only, Show ink and geometry, Show geometry, Next view <kbd>V</kbd>, Show constraints <kbd>K</kbd></td></tr>
+  <tr><td class="btn">View</td><td>Full screen <kbd>F11</kbd>, Sketch <kbd>F3</kbd>, 3D view <kbd>F4</kbd>, 3D: fit everything <kbd>Home</kbd>, isometric, front, top, right, perspective, add a test solid, 3D clean up <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>; Pen readout <kbd>F2</kbd>, Zoom in <kbd>Ctrl</kbd>+<kbd>=</kbd>, Zoom out <kbd>Ctrl</kbd>+<kbd>-</kbd>, Reset zoom <kbd>Ctrl</kbd>+<kbd>0</kbd>, Thinner pen <kbd>[</kbd>, Thicker pen <kbd>]</kbd>, Fingers draw, Show ink only, Show ink and geometry, Show geometry, Next view <kbd>V</kbd>, Show constraints <kbd>K</kbd></td></tr>
   <tr><td class="btn">Options</td><td>Auto join, Snap while dragging, Suggest constraints after a drag, Screen size, Screen info, Handwriting test</td></tr>
   <tr><td class="btn">Help</td><td>User guide <kbd>F1</kbd>, About PenSketch</td></tr>
 </table>
