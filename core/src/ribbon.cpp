@@ -187,4 +187,15 @@ void Ribbon::draw(Canvas& canvas, const RibbonStateQuery& state) const {
             canvas.drawText(groupBoxes_[gi].caption, groups_[gi].caption, m_.captionSize * s, kCaption, Canvas::Font::Ui);
 }
 
+bool Ribbon::setLabel(int command, const std::string& label) {
+    bool changed = false;
+    for (auto& g : groups_)
+        for (auto& b : g.buttons)
+            if (b.command == command && b.label != label) {
+                b.label = label;
+                changed = true;
+            }
+    return changed;
+}
+
 }  // namespace pensketch

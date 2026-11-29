@@ -393,6 +393,20 @@ void InkController::finishLasso() {
             selectedPrimitive_ = selectedPieces_.front();
             selectedPieces_.clear();
         }
+        // Texts wholly inside the lasso.
+        lassoTexts_.clear();
+        selectedText_ = 0;
+        if (lasso_.size() >= 3)
+            for (const auto& t : doc_.texts()) {
+                const Rect b = textBox(t);
+                if (pointInPolygon({b.minX, b.minY}, lasso_) && pointInPolygon({b.maxX, b.maxY}, lasso_) &&
+                    pointInPolygon({b.minX, b.maxY}, lasso_) && pointInPolygon({b.maxX, b.minY}, lasso_))
+                    lassoTexts_.push_back(t.id);
+            }
+        if (lassoTexts_.size() == 1 && selectedPieces_.empty() && !selectedPrimitive_ && selection_.empty()) {
+            selectedText_ = lassoTexts_.front();
+            lassoTexts_.clear();
+        }
     }
     lasso_.clear();
     changes_ |= kChangeSelection;
@@ -473,7 +487,10 @@ void InkController::setTool(Tool t) {
         else writingToInk();
     }
     tool_ = t;
-    if (t != Tool::Select) selectedText_ = 0;
+    if (t != Tool::Select) {
+        selectedText_ = 0;
+        lassoTexts_.clear();
+    }
     if (t != Tool::Select) {
         selectedPrimitive_ = 0;
         selectedPieces_.clear();
@@ -486,12 +503,13 @@ bool InkController::isSelected(StrokeId id) const {
 }
 
 void InkController::clearSelection() {
-    if (selection_.empty() && !selectedPrimitive_ && selectedPieces_.empty()) return;
+    if (selection_.empty() && !selectedPrimitive_ && selectedPieces_.empty() && !selectedText_ && lassoTexts_.empty()) return;
     selection_.clear();
     selectedPrimitive_ = 0;
     selectedPieces_.clear();
     activeControl_ = -1;
     selectedText_ = 0;
+    lassoTexts_.clear();
     changes_ |= kChangeSelection;
 }
 
@@ -532,6 +550,7 @@ bool InkController::tapAt(Vec2 p) {
     selectedPieces_.clear();
     activeControl_ = -1;
     selectedText_ = 0;
+    lassoTexts_.clear();
     if (auto pid = hitPrimitive(doc_.geometry(), p, handleRadiusMm)) {
         if (*pid == selectedPrimitive_) return cycleSelectedShape();  // a second tap steps its shape on
         selectedPrimitive_ = *pid;

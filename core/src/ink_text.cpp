@@ -77,6 +77,9 @@ bool InkController::acceptWriting(std::size_t index) {
     t.text = candidates_[index];
     t.anchor = {b.minX, b.minY};
     t.heightMm = std::clamp(b.height() * 0.85, 1.0, 100.0);  // about the size it was written
+    t.font = textStyle.font;
+    t.bold = textStyle.bold;
+    t.italic = textStyle.italic;
     t.ink = writing_;
     if (auto at = attachFor(t.anchor, textBounds(t))) t.attachedTo = at;
     std::vector<TextItem> after = doc_.texts();
@@ -157,7 +160,10 @@ TextId InkController::addText(Vec2 anchor, const std::string& text) {
     TextItem t;
     t.text = text;
     t.anchor = anchor;
-    t.heightMm = textHeightMm;
+    t.heightMm = textStyle.heightMm;
+    t.font = textStyle.font;
+    t.bold = textStyle.bold;
+    t.italic = textStyle.italic;
     if (auto at = attachFor(anchor, textBounds(t))) t.attachedTo = at;
     t.id = doc_.newTextId();
     std::vector<TextItem> after = doc_.texts();
@@ -190,6 +196,59 @@ bool InkController::deleteText(TextId id) {
     undo_.execute(std::make_unique<TextCommand>("Delete text", doc_.texts(), std::move(after)), doc_);
     if (selectedText_ == id) selectedText_ = 0;
     changes_ |= kChangeDocument | kChangeSelection;
+    return true;
+}
+
+std::vector<TextId> InkController::selectedTexts() const {
+    std::vector<TextId> out;
+    for (TextId id : lassoTexts_)
+        if (doc_.findText(id)) out.push_back(id);
+    if (selectedText_ && doc_.findText(selectedText_) &&
+        std::find(out.begin(), out.end(), selectedText_) == out.end())
+        out.push_back(selectedText_);
+    return out;
+}
+
+bool InkController::applyTextStyle(const TextStyleChange& c) {
+    const std::vector<TextId> ids = selectedTexts();
+    if (ids.empty()) {
+        // Nothing selected: the style for new text.
+        TextItem probe;
+        probe.font = textStyle.font;
+        probe.heightMm = textStyle.heightMm;
+        probe.bold = textStyle.bold;
+        probe.italic = textStyle.italic;
+        applyStyle(probe, c);
+        textStyle = {probe.font, probe.heightMm, probe.bold, probe.italic};
+        changes_ |= kChangeText;
+        return false;
+    }
+    std::vector<TextItem> after = doc_.texts();
+    bool changed = false;
+    for (auto& t : after)
+        if (std::find(ids.begin(), ids.end(), t.id) != ids.end()) changed = applyStyle(t, c) || changed;
+    if (!changed) return false;
+    undo_.execute(std::make_unique<TextCommand>("Text style", doc_.texts(), std::move(after)), doc_);
+    changes_ |= kChangeDocument;
+    return true;
+}
+
+TextStyle InkController::currentTextStyle() const {
+    const auto ids = selectedTexts();
+    if (!ids.empty())
+        if (const TextItem* t = doc_.findText(ids.front()))
+            return {t->font.empty() ? std::string(kDefaultTextFont) : t->font, t->heightMm, t->bold, t->italic};
+    return textStyle;
+}
+
+bool InkController::setTextStyle(TextId id, const TextStyleChange& c) {
+    std::vector<TextItem> after = doc_.texts();
+    bool changed = false;
+    for (auto& t : after)
+        if (t.id == id) changed = applyStyle(t, c);
+    if (!changed) return false;
+    undo_.execute(std::make_unique<TextCommand>("Text style", doc_.texts(), std::move(after)), doc_);
+    changes_ |= kChangeDocument;
     return true;
 }
 

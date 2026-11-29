@@ -72,6 +72,24 @@ Version 2 adds two optional arrays. Version 1 files (strokes only) still load.
 Constraints that refer to missing geometry are dropped on load. Geometry
 coordinates are rounded to 0.0001 mm.
 
+## Text (version 4)
+
+Version 4 adds an optional `texts` array:
+
+```json
+{"id": 1, "text": "Shaft", "at": [20, -6], "height": 3.5, "font": "Arial", "bold": true,
+ "attachedTo": {"p": 3, "ref": "centre", "offset": [0, -6]}, "ink": [ /* strokes, as in "strokes" */ ]}
+```
+
+| Field | Meaning |
+|---|---|
+| `text` | UTF-8, one line |
+| `at` | Top-left of the text, mm (y down). For an attached label, where it was last placed; the label really sits at its piece's point plus `offset` |
+| `height` | Line height in mm (the font size is 0.78 of it) |
+| `font`, `bold`, `italic` | Optional; default Segoe UI, not bold, not italic |
+| `attachedTo` | Optional: the piece (`p`), which point (`ref`) and the offset to the text |
+| `ink` | Optional: the handwriting it was recognized from |
+
 ## Splines (version 3)
 
 Version 3 adds the `spline` geometry type: a cubic B-spline. Version 1 and 2

@@ -273,22 +273,35 @@ IDWriteTextFormat* D2DCanvas::centredFormat(Font font, float size) {
     return f;
 }
 
-void D2DCanvas::drawTextLeft(const Rect& box, const std::string& text, double sizePx, const Color& color) {
+void D2DCanvas::drawTextLeft(const Rect& box, const std::string& text, double sizePx, const Color& color,
+                             const std::string& font, bool bold, bool italic) {
     if (!current_ || !dwrite_ || text.empty() || box.empty() || sizePx < 1.0) return;
-    // Its own cached formats (font key 9), left-aligned and top-aligned.
-    const auto key = std::make_pair(9, static_cast<int>(sizePx * 4.0 + 0.5));
+    // Cached per family and size; left-aligned and top-aligned.
+    std::wstring family = L"Segoe UI";
+    if (!font.empty()) {
+        const int fn = MultiByteToWideChar(CP_UTF8, 0, font.data(), static_cast<int>(font.size()), nullptr, 0);
+        family.assign(static_cast<std::size_t>(fn), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, font.data(), static_cast<int>(font.size()), family.data(), fn);
+    }
+    const auto key = std::make_pair(family, static_cast<int>(sizePx * 4.0 + 0.5) * 4 + (bold ? 1 : 0) + (italic ? 2 : 0));
     IDWriteTextFormat* f = nullptr;
-    auto it = centredFormats_.find(key);
-    if (it != centredFormats_.end()) {
+    auto it = leftFormats_.find(key);
+    if (it != leftFormats_.end()) {
         f = it->second;
     } else {
-        if (FAILED(dwrite_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+        if (FAILED(dwrite_->CreateTextFormat(family.c_str(), nullptr,
+                                             bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+                                             italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL,
                                              DWRITE_FONT_STRETCH_NORMAL, static_cast<float>(sizePx), L"", &f)))
             return;
         f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
         f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
         f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-        centredFormats_[key] = f;
+        if (leftFormats_.size() > 200) {  // zooming makes many sizes: don't keep them all
+            for (auto& kv : leftFormats_) kv.second->Release();
+            leftFormats_.clear();
+        }
+        leftFormats_[key] = f;
     }
     const int n = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
     std::wstring w(static_cast<std::size_t>(n), L'\0');

@@ -82,6 +82,9 @@ public:
     const std::vector<ButtonBox>& buttons() const { return boxes_; }
     const std::vector<GroupBox>& groupBoxes() const { return groupBoxes_; }
     const RibbonButton& button(int flat) const;
+    // Changes a button's label (e.g. to show the current font); call layout() after.
+    // Returns true if it changed.
+    bool setLabel(int command, const std::string& label);
 
     // The button under p (an index into buttons()), or -1.
     int hitTest(Vec2 p) const;

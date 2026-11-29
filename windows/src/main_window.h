@@ -75,6 +75,12 @@ private:
     static LRESULT CALLBACK textEditProc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref);
     void handwritingTest();
     void openHelp();  // the user guide in the default browser
+    // The Text controls (ribbon and bar): font, size, bigger/smaller, bold, italic.
+    void changeTextStyle(const TextStyleChange& c);
+    void pickFont();
+    void pickTextSize();
+    void updateTextControls();  // the ribbon's Font and Size buttons show the current style
+    void styleTextEdit();       // the text box in the style of what it edits
     bool barPointer(UINT msg, WPARAM wp, LPARAM lp);
     bool barMouse(UINT msg, LPARAM lp);
     // Fingers pan (one) and zoom (two) when they don't draw, and tap
@@ -118,6 +124,7 @@ private:
     HWND textEdit_ = nullptr;
     HFONT textEditFont_ = nullptr;
     InkController::TextEditRequest textEditFor_;
+    bool keepTextEditOpen_ = false;  // a picker is up: the text box losing focus doesn't close it
     UINT32 barPointerId_ = kNoPointer;
     bool barMouseDown_ = false;
     AppSettings settings_;        // %APPDATA%\pensketch\settings.json

@@ -1,14 +1,30 @@
 #include "pensketch/text.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace pensketch {
+
+double textHeightFromPoints(double points) { return points * 25.4 / 72.0 / kTextEmPerHeight; }
+double pointsFromTextHeight(double heightMm) { return heightMm * kTextEmPerHeight * 72.0 / 25.4; }
+
+bool applyStyle(TextItem& t, const TextStyleChange& c) {
+    const TextItem before = t;
+    if (c.font && !c.font->empty()) t.font = *c.font;
+    if (c.heightMm && *c.heightMm > 0) t.heightMm = *c.heightMm;
+    if (c.scale && *c.scale > 0) t.heightMm *= *c.scale;
+    t.heightMm = std::clamp(t.heightMm, 0.5, 500.0);
+    if (c.bold) t.bold = *c.bold;
+    if (c.italic) t.italic = *c.italic;
+    return !(t == before);
+}
 
 bool TextItem::operator==(const TextItem& o) const {
     const bool attachSame = attachedTo.has_value() == o.attachedTo.has_value() &&
                             (!attachedTo || (attachedTo->id == o.attachedTo->id && attachedTo->ref == o.attachedTo->ref &&
                                              attachedTo->offset == o.attachedTo->offset));
-    if (!(id == o.id && text == o.text && anchor == o.anchor && heightMm == o.heightMm && attachSame &&
+    if (!(id == o.id && text == o.text && anchor == o.anchor && heightMm == o.heightMm && font == o.font && bold == o.bold &&
+          italic == o.italic && attachSame &&
           ink.size() == o.ink.size()))
         return false;
     for (std::size_t i = 0; i < ink.size(); ++i)

@@ -1,6 +1,7 @@
 // Text: items, the file format, the Text tool (writing, recognizing after a
 // pause, picking a guess), typed text, labels attached to pieces, editing.
 #include "pensketch/ink_controller.h"
+#include "pensketch/ribbon.h"
 #include "pensketch/sketch_io.h"
 #include "pensketch/text.h"
 #include "sketch_helpers.h"
@@ -269,4 +270,100 @@ TEST(Text, ClearAllTakesTextAndUndoBringsItBack) {
     CHECK(doc.texts().empty());
     CHECK(ink.undo());
     CHECK_EQ(doc.texts().size(), static_cast<std::size_t>(1));
+}
+
+TEST(TextStyle, NewTextTakesTheStyleWrittenTextKeepsItsInkHeight) {
+    Document doc;
+    UndoStack undo;
+    InkController ink(doc, undo);
+    FakeRecognizer rec;
+    ink.recognizer = &rec;
+    // Nothing selected: the controls set the style for new text.
+    TextStyleChange c;
+    c.font = "Arial";
+    c.heightMm = 5.0;
+    c.bold = true;
+    CHECK(!ink.applyTextStyle(c));  // no text changed
+    CHECK_EQ(ink.currentTextStyle().font, std::string("Arial"));
+    CHECK_NEAR(ink.currentTextStyle().heightMm, 5.0, 1e-12);
+    const TextId typed = ink.addText({0, 0}, "Typed");
+    CHECK_EQ(doc.findText(typed)->font, std::string("Arial"));
+    CHECK_NEAR(doc.findText(typed)->heightMm, 5.0, 1e-12);
+    CHECK(doc.findText(typed)->bold);
+    // Written text: the font from the style, the height from the ink (6 mm tall writing).
+    ink.setTool(Tool::Text);
+    write(ink, {50, 10}, {52, 4}, 0);
+    write(ink, {55, 4}, {55, 10}, 100);
+    ink.recognizeWriting();
+    CHECK(ink.acceptWriting(0));
+    const TextItem& w = doc.texts().back();
+    CHECK_EQ(w.font, std::string("Arial"));
+    CHECK(w.bold);
+    CHECK(w.heightMm > 4.0 && w.heightMm < 6.0);  // not the 5.0 set for typing: the ink's size
+}
+
+TEST(TextStyle, ChangesTheSelectedTextsInOneUndoStep) {
+    Document doc;
+    UndoStack undo;
+    InkController ink(doc, undo);
+    const TextId a = ink.addText({0, 0}, "One");
+    const TextId b = ink.addText({0, 20}, "Two");
+    const TextId other = ink.addText({100, 100}, "Elsewhere");
+    ink.setTool(Tool::Select);
+    // Lasso the first two.
+    double t = 0;
+    const std::vector<Vec2> lasso{{-5, -5}, {40, -5}, {40, 30}, {-5, 30}, {-5, -5}};
+    ink.handle(ev(PenAction::Down, lasso[0], t += 5));
+    for (std::size_t i = 1; i < lasso.size(); ++i) ink.handle(ev(PenAction::Move, lasso[i], t += 5));
+    ink.handle(ev(PenAction::Up, lasso.back(), t += 5));
+    CHECK_EQ(ink.selectedTexts().size(), static_cast<std::size_t>(2));
+    TextStyleChange c;
+    c.font = "Consolas";
+    c.scale = 2.0;
+    CHECK(ink.applyTextStyle(c));
+    CHECK_EQ(doc.findText(a)->font, std::string("Consolas"));
+    CHECK_NEAR(doc.findText(b)->heightMm, 2 * kDefaultTextHeightMm, 1e-12);
+    CHECK(doc.findText(other)->font.empty() || doc.findText(other)->font == kDefaultTextFont);  // not selected
+    CHECK_EQ(ink.currentTextStyle().font, std::string("Consolas"));  // the controls show the selection
+    CHECK_EQ(ink.textStyle.font, std::string(kDefaultTextFont));     // new text unchanged
+    CHECK(ink.undo());  // both back in one step
+    CHECK(doc.findText(a)->font != "Consolas");
+    CHECK_NEAR(doc.findText(b)->heightMm, kDefaultTextHeightMm, 1e-12);
+    // One text tapped: italic toggles on it.
+    ink.clearSelection();
+    ink.handle(ev(PenAction::Down, {2, 1.5}, t += 5));
+    ink.handle(ev(PenAction::Up, {2, 1.5}, t += 5));
+    CHECK_EQ(ink.selectedText(), a);
+    TextStyleChange it;
+    it.italic = true;
+    CHECK(ink.applyTextStyle(it));
+    CHECK(doc.findText(a)->italic);
+    CHECK(!doc.findText(b)->italic);
+}
+
+TEST(TextStyle, FontFieldsSaveAndOldFilesDefault) {
+    Document doc;
+    TextItem t;
+    t.text = "Styled";
+    t.anchor = {1, 2};
+    t.font = "Arial";
+    t.bold = true;
+    t.italic = true;
+    t.heightMm = 7;
+    doc.setTexts({t});
+    const Document back = loadFromString(saveToString(doc));
+    CHECK(back.texts()[0] == doc.texts()[0]);
+    const Document plain = loadFromString(
+        R"({"format":"pensketch","version":4,"strokes":[],"texts":[{"text":"x","at":[0,0],"height":3.5}]})");
+    CHECK(plain.texts()[0].font.empty());
+    CHECK(!plain.texts()[0].bold && !plain.texts()[0].italic);
+    CHECK_NEAR(textHeightFromPoints(pointsFromTextHeight(3.5)), 3.5, 1e-12);
+}
+
+TEST(Ribbon, LabelsCanChange) {
+    Ribbon r({{"Text", {{1, "Font", "a"}, {2, "Size", "b"}}}});
+    CHECK(r.setLabel(1, "Arial"));
+    CHECK(!r.setLabel(1, "Arial"));  // already
+    CHECK_EQ(r.groups()[0].buttons[0].label, std::string("Arial"));
+    CHECK(!r.setLabel(99, "x"));
 }

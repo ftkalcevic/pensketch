@@ -13,6 +13,8 @@ add_executable(pensketch WIN32
   src/screen_size_dialog.cpp
   src/screen_size_dialog.h
   src/text_input.cpp
+  src/list_picker.cpp
+  src/list_picker.h
   src/text_input.h
   src/text_winrt.cpp
   pensketch.manifest

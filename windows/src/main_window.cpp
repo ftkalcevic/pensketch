@@ -11,6 +11,7 @@
 #include <cwchar>
 
 #include "pensketch/sketch_io.h"
+#include "list_picker.h"
 #include "screen_size_dialog.h"
 
 namespace pensketch::win {
@@ -81,6 +82,12 @@ enum CommandId : int {
     kCmdHandwritingTest,
     kCmdHelp = 800,
     kCmdAbout,
+    kCmdFont = 900,
+    kCmdFontSize,
+    kCmdTextSmaller,
+    kCmdTextBigger,
+    kCmdBold,
+    kCmdItalic,
 };
 
 constexpr wchar_t kHelpUrl[] = L"https://ftkalcevic.github.io/pensketch/help.html";
@@ -136,6 +143,14 @@ HMENU buildMenu() {
     AppendMenuW(sketch, MF_STRING, kCmdToolErase, L"&Erase\tE");
     AppendMenuW(sketch, MF_STRING, kCmdToolText, L"&Text (write or tap to type)\tT");
     AppendMenuW(sketch, MF_STRING, kCmdStrokesToText, L"Selected strokes: to te&xt");
+    HMENU textMenu = CreatePopupMenu();
+    AppendMenuW(textMenu, MF_STRING, kCmdFont, L"&Font...");
+    AppendMenuW(textMenu, MF_STRING, kCmdFontSize, L"&Size...");
+    AppendMenuW(textMenu, MF_STRING, kCmdTextBigger, L"&Bigger\tCtrl+]");
+    AppendMenuW(textMenu, MF_STRING, kCmdTextSmaller, L"S&maller\tCtrl+[");
+    AppendMenuW(textMenu, MF_STRING, kCmdBold, L"B&old\tCtrl+B");
+    AppendMenuW(textMenu, MF_STRING, kCmdItalic, L"&Italic\tCtrl+I");
+    AppendMenuW(sketch, MF_POPUP, reinterpret_cast<UINT_PTR>(textMenu), L"Te&xt style (selected text, or new text)");
     AppendMenuW(sketch, MF_STRING, kCmdSelectAll, L"Select &all\tCtrl+A");
     AppendMenuW(sketch, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(sketch, MF_STRING, kCmdCleanUp, L"&Clean up into geometry\tC");
@@ -189,6 +204,10 @@ HACCEL buildAccelerators() {
         {FCONTROL | FVIRTKEY, VK_DELETE, kCmdClear},
         {FVIRTKEY, VK_F2, kCmdReadout},
         {FVIRTKEY, VK_F1, kCmdHelp},
+        {FCONTROL | FVIRTKEY, 'B', kCmdBold},
+        {FCONTROL | FVIRTKEY, 'I', kCmdItalic},
+        {FCONTROL | FVIRTKEY, VK_OEM_6, kCmdTextBigger},
+        {FCONTROL | FVIRTKEY, VK_OEM_4, kCmdTextSmaller},
         {FCONTROL | FVIRTKEY, '0', kCmdResetView},
         {FVIRTKEY, VK_OEM_4, kCmdThinner},  // [
         {FVIRTKEY, VK_OEM_6, kCmdThicker},  // ]
@@ -254,6 +273,12 @@ std::vector<RibbonGroup> buildRibbonGroups() {
                      {kCmdReadout, "Readout", glyph(0xE9D9)},
                      {kCmdScreenSize, "Screen size", glyph(0xE7F4)},
                      {kCmdScreenInfo, "Screen info", glyph(0xE946)}}},
+        {"Text", {{kCmdFont, "Font", glyph(0xE8D2)},
+                  {kCmdFontSize, "Size", glyph(0xE8E9)},
+                  {kCmdTextSmaller, "Smaller", glyph(0xE8E7)},
+                  {kCmdTextBigger, "Bigger", glyph(0xE8E8)},
+                  {kCmdBold, "Bold", glyph(0xE8DD)},
+                  {kCmdItalic, "Italic", glyph(0xE8DB)}}},
         {"Help", {{kCmdHelp, "Help", glyph(0xE897)}}},
     };
 }
@@ -584,8 +609,21 @@ void MainWindow::layoutActionBar() {
         return;
     }
     // A selected text.
+    if (const auto texts = ink_.selectedTexts(); texts.size() > 1 && ink_.tool() == Tool::Select && !ink_.dragging()) {
+        Rect r;
+        for (TextId id : texts)
+            if (const TextItem* t = doc_.findText(id)) r.addRect(ink_.textBox(*t));
+        bar_.setButtons({{kCmdFont, "Font", glyph(0xE8D2)},
+                         {kCmdFontSize, "Size", glyph(0xE8E9)},
+                         {kCmdBold, "Bold", glyph(0xE8DD)},
+                         {kCmdItalic, "Italic", glyph(0xE8DB)}});
+        bar_.layout(screenRect(r).inflated(6.0), btnPx, view);
+        return;
+    }
     if (const TextItem* t = doc_.findText(ink_.selectedText()); t && ink_.tool() == Tool::Select && !ink_.dragging()) {
         bar_.setButtons({{kCmdTextEdit, "Edit", glyph(0xE70F)},
+                         {kCmdFont, "Font", glyph(0xE8D2)},
+                         {kCmdFontSize, "Size", glyph(0xE8E9)},
                          {kCmdTextToInk, "To ink", glyph(0xEDC6)},
                          {kCmdTextDelete, "Delete", glyph(0xE74D)}});
         bar_.layout(screenRect(ink_.textBox(*t)).inflated(6.0), btnPx, view);
@@ -940,6 +978,32 @@ void MainWindow::onCommand(int id) {
             break;
         case kCmdHandwritingTest: handwritingTest(); break;
         case kCmdHelp: openHelp(); break;
+        case kCmdFont: pickFont(); break;
+        case kCmdFontSize: pickTextSize(); break;
+        case kCmdTextBigger: {
+            TextStyleChange c;
+            c.scale = 1.25;
+            changeTextStyle(c);
+            break;
+        }
+        case kCmdTextSmaller: {
+            TextStyleChange c;
+            c.scale = 0.8;
+            changeTextStyle(c);
+            break;
+        }
+        case kCmdBold: {
+            TextStyleChange c;
+            c.bold = !ink_.currentTextStyle().bold;
+            changeTextStyle(c);
+            break;
+        }
+        case kCmdItalic: {
+            TextStyleChange c;
+            c.italic = !ink_.currentTextStyle().italic;
+            changeTextStyle(c);
+            break;
+        }
         case kCmdAbout:
             MessageBoxW(hwnd_,
                         L"PenSketch\n\nSketch mechanical designs with a pen, then carry them into Alibre Design.\n"
@@ -1024,7 +1088,7 @@ void MainWindow::openTextEdit(const InkController::TextEditRequest& r) {
     if (textEdit_) closeTextEdit(true);
     textEditFor_ = r;
     const TextItem* existing = r.edit ? doc_.findText(r.edit) : nullptr;
-    const double heightMm = existing ? existing->heightMm : ink_.textHeightMm;
+    const double heightMm = existing ? existing->heightMm : ink_.textStyle.heightMm;
     const double hPx = std::max(18.0, view_.lengthToScreen(heightMm));
     const Vec2 at = view_.toScreen(r.at);
     const double s = view_.dpi() / 96.0;
@@ -1037,6 +1101,7 @@ void MainWindow::openTextEdit(const InkController::TextEditRequest& r) {
                                 nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!textEdit_) return;
     SendMessageW(textEdit_, WM_SETFONT, reinterpret_cast<WPARAM>(textEditFont_), TRUE);
+    styleTextEdit();
     if (existing) {
         SetWindowTextW(textEdit_, widenUtf8(existing->text).c_str());
         SendMessageW(textEdit_, EM_SETSEL, 0, -1);
@@ -1061,7 +1126,7 @@ LRESULT CALLBACK MainWindow::textEditProc(HWND h, UINT msg, WPARAM wp, LPARAM lp
             if (wp == L'\r' || wp == 27) return 0;  // no beep
             break;
         case WM_KILLFOCUS:
-            PostMessageW(self->hwnd_, WM_APP + 1, 1, 0);  // tapping elsewhere keeps it
+            if (!self->keepTextEditOpen_) PostMessageW(self->hwnd_, WM_APP + 1, 1, 0);  // tapping elsewhere keeps it
             break;
     }
     return DefSubclassProc(h, msg, wp, lp);
@@ -1151,14 +1216,112 @@ void MainWindow::screenSizeDialog() {
     canvas_.invalidateCache();
 }
 
+void MainWindow::changeTextStyle(const TextStyleChange& c) {
+    // While typing in the text box, the controls change what it edits (or
+    // the style for new text); otherwise the selected text, or new text.
+    if (textEdit_ && textEditFor_.edit) {
+        ink_.setTextStyle(textEditFor_.edit, c);
+    } else if (textEdit_) {
+        ink_.clearSelection();
+        ink_.applyTextStyle(c);
+    } else {
+        const bool changed = ink_.applyTextStyle(c);
+        if (!changed && ink_.selectedTexts().empty()) {
+            const TextStyle s = ink_.currentTextStyle();
+            wchar_t buf[200];
+            std::swprintf(buf, 200, L"New text: %ls, %.1f mm%ls%ls.", widenUtf8(s.font).c_str(), s.heightMm,
+                          s.bold ? L", bold" : L"", s.italic ? L", italic" : L"");
+            status_ = buf;
+        }
+    }
+    styleTextEdit();
+    canvas_.invalidateCache();
+}
+
+void MainWindow::pickFont() {
+    const std::vector<std::wstring> fonts = installedFonts();
+    const std::wstring current = widenUtf8(ink_.currentTextStyle().font);
+    std::vector<PickItem> items;
+    std::size_t at = 0;
+    for (std::size_t i = 0; i < fonts.size(); ++i) {
+        items.push_back({fonts[i], fonts[i]});
+        if (fonts[i] == current) at = i;
+    }
+    keepTextEditOpen_ = true;
+    const auto pick = showListPicker(hwnd_, L"Font", items, at, std::max(44.0, 9.0 * display_.pxPerMm));
+    keepTextEditOpen_ = false;
+    if (textEdit_) SetFocus(textEdit_);
+    if (!pick) return;
+    TextStyleChange c;
+    c.font = narrowUtf8(fonts[*pick]);
+    changeTextStyle(c);
+}
+
+void MainWindow::pickTextSize() {
+    std::vector<PickItem> items;
+    std::vector<double> sizes;
+    const double cur = ink_.currentTextStyle().heightMm;
+    std::size_t at = 0;
+    for (double mm : kTextSizesMm) {
+        wchar_t buf[60];
+        std::swprintf(buf, 60, L"%.1f mm   (%.0f pt)", mm, pointsFromTextHeight(mm));
+        if (std::fabs(mm - cur) < 0.05) at = sizes.size();
+        items.push_back({buf, L""});
+        sizes.push_back(mm);
+    }
+    keepTextEditOpen_ = true;
+    const auto pick = showListPicker(hwnd_, L"Text height", items, at, std::max(44.0, 9.0 * display_.pxPerMm));
+    keepTextEditOpen_ = false;
+    if (textEdit_) SetFocus(textEdit_);
+    if (!pick) return;
+    TextStyleChange c;
+    c.heightMm = sizes[*pick];
+    changeTextStyle(c);
+}
+
+void MainWindow::updateTextControls() {
+    const TextStyle s = ink_.currentTextStyle();
+    std::string font = s.font;
+    if (font.size() > 14) font = font.substr(0, 13) + "\xE2\x80\xA6";  // ...
+    char size[32];
+    std::snprintf(size, 32, "%.1f mm", s.heightMm);
+    const bool a = ribbon_.setLabel(kCmdFont, font);
+    const bool b = ribbon_.setLabel(kCmdFontSize, size);
+    if (a || b) {
+        layoutRibbon();
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+void MainWindow::styleTextEdit() {
+    if (!textEdit_) return;
+    TextStyle s = ink_.textStyle;
+    if (const TextItem* t = textEditFor_.edit ? doc_.findText(textEditFor_.edit) : nullptr)
+        s = {t->font.empty() ? std::string(kDefaultTextFont) : t->font, t->heightMm, t->bold, t->italic};
+    const double hPx = std::max(18.0, view_.lengthToScreen(s.heightMm));
+    if (textEditFont_) DeleteObject(textEditFont_);
+    textEditFont_ = CreateFontW(-static_cast<int>(hPx * kTextEmPerHeight), 0, 0, 0, s.bold ? FW_BOLD : FW_NORMAL,
+                                s.italic ? TRUE : FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, widenUtf8(s.font).c_str());
+    SendMessageW(textEdit_, WM_SETFONT, reinterpret_cast<WPARAM>(textEditFont_), TRUE);
+    RECT r;
+    GetWindowRect(textEdit_, &r);
+    MapWindowPoints(nullptr, hwnd_, reinterpret_cast<POINT*>(&r), 2);
+    const double sc = view_.dpi() / 96.0;
+    SetWindowPos(textEdit_, nullptr, 0, 0, static_cast<int>(std::max(320.0 * sc, hPx * 14)), static_cast<int>(hPx + 10),
+                 SWP_NOMOVE | SWP_NOZORDER);
+}
+
 void MainWindow::updateMenu() {
+    updateTextControls();
     if (!menu_) return;
     static const int kItems[] = {kCmdUndo,       kCmdRedo,        kCmdClear,           kCmdReadout,
                                  kCmdTouchDraws, kCmdAutoJoin, kCmdShowInk,     kCmdShowBoth,        kCmdShowGeometry,
                                  kCmdShowConstraints, kCmdToolDraw, kCmdToolSelect,    kCmdToolErase,
                                  kCmdAccept,     kCmdRejectAll,   kCmdPieceLineArc,    kCmdPieceMerge,
                                  kCmdPieceUnconstrain, kCmdPieceDelete, kCmdPieceToSpline, kCmdSnap,
-                                 kCmdPointAdd,   kCmdPointDelete, kCmdToolText, kCmdStrokesToText};
+                                 kCmdPointAdd,   kCmdPointDelete, kCmdToolText, kCmdStrokesToText, kCmdBold,
+                                 kCmdItalic};
     for (int id : kItems) {
         const RibbonButtonState st = commandState(id);
         EnableMenuItem(menu_, static_cast<UINT>(id), MF_BYCOMMAND | (st.enabled ? MF_ENABLED : MF_GRAYED));
@@ -1211,6 +1374,8 @@ RibbonButtonState MainWindow::commandState(int id) const {
         case kCmdToolSelect: st.checked = ink_.tool() == Tool::Select; break;
         case kCmdToolErase: st.checked = ink_.tool() == Tool::Erase; break;
         case kCmdToolText: st.checked = ink_.tool() == Tool::Text; break;
+        case kCmdBold: st.checked = ink_.currentTextStyle().bold; break;
+        case kCmdItalic: st.checked = ink_.currentTextStyle().italic; break;
         case kCmdTextToInk: {
             const TextItem* t = doc_.findText(ink_.selectedText());
             st.enabled = t && !t->ink.empty();

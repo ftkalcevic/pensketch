@@ -44,7 +44,8 @@ public:
     virtual void drawText(const Rect& /*box*/, const std::string& /*text*/, double /*sizePx*/,
                           const Color& /*color*/, Font /*font*/) {}
     // Sketch text: left-aligned from the top-left of the box, not clipped.
-    virtual void drawTextLeft(const Rect& box, const std::string& text, double sizePx, const Color& color) {
+    virtual void drawTextLeft(const Rect& box, const std::string& text, double sizePx, const Color& color,
+                              const std::string& /*font*/ = {}, bool /*bold*/ = false, bool /*italic*/ = false) {
         drawText(box, text, sizePx, color, Font::Ui);
     }
 };

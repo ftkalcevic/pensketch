@@ -633,8 +633,21 @@ handwriting stays on screen until a guess is picked; typed text is 3.5 mm.
   piece, edit and delete with undo, Select drag and delete, lassoed ink to
   text, clear all.
 
+- **Fonts and sizes** (added at Frank's request): text items have a font,
+  bold and italic as well as their height. A ribbon **Text** group has Font
+  (a finger-sized list of installed fonts, each shown in itself, drawing
+  fonts first), Size (the ISO lettering heights 1.8 to 20 mm, with points),
+  Smaller, Bigger, Bold and Italic; the Font and Size buttons show the
+  current font and height. They change the selected text (tapped, or several
+  lassoed; one undo step), or what the text box is editing, or with nothing
+  selected the style for new text. Written text keeps its height from the
+  ink and takes the rest of the style; typed text takes all of it. The bar
+  for a selected text has Font and Size too. Saved as optional `font`,
+  `bold`, `italic` fields (still format version 4).
+
 Not yet: picking writing out of a mixed sketch automatically (InkAnalyzer),
-rotated text, and dimensions.
+rotated text, dimensions, and (Frank, later) a slider or spinner for the
+text size alongside the size list.
 
 ## Step 2b plan: text
 

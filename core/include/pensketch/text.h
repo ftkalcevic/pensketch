@@ -17,6 +17,33 @@ namespace pensketch {
 using TextId = std::uint64_t;
 
 constexpr double kDefaultTextHeightMm = 3.5;  // the usual drawing text height
+constexpr const char* kDefaultTextFont = "Segoe UI";
+// The font size (em) is this fraction of a text's height: the line a font
+// needs is about 1.28 em.
+constexpr double kTextEmPerHeight = 0.78;
+
+// How text looks: what the Text controls set, on selected text or for new text.
+struct TextStyle {
+    std::string font = kDefaultTextFont;
+    double heightMm = kDefaultTextHeightMm;
+    bool bold = false;
+    bool italic = false;
+};
+// A change to some of it (unset parts are left alone); scale multiplies the height.
+struct TextStyleChange {
+    std::optional<std::string> font;
+    std::optional<double> heightMm;
+    std::optional<double> scale;
+    std::optional<bool> bold;
+    std::optional<bool> italic;
+};
+
+// The ISO lettering heights (mm) offered in the size list.
+constexpr double kTextSizesMm[] = {1.8, 2.5, 3.5, 5.0, 7.0, 10.0, 14.0, 20.0};
+
+// Font sizes in points, as font dialogs show them, and text heights in mm.
+double textHeightFromPoints(double points);
+double pointsFromTextHeight(double heightMm);
 
 struct TextAttachment {
     PrimitiveId id = 0;
@@ -28,12 +55,18 @@ struct TextItem {
     TextId id = 0;
     std::string text;                      // UTF-8, one line
     Vec2 anchor;                           // top-left of the text, mm (y down)
-    double heightMm = kDefaultTextHeightMm;  // cap-to-descender height of the font
+    double heightMm = kDefaultTextHeightMm;  // line height of the text, mm (written text: the ink's height)
+    std::string font;                        // font family; empty means kDefaultTextFont
+    bool bold = false;
+    bool italic = false;
     std::optional<TextAttachment> attachedTo;  // a label that moves with a piece
     std::vector<Stroke> ink;               // the handwriting it was recognized from, if any
 
     bool operator==(const TextItem& o) const;
 };
+
+// Applies a style change to a text item. Returns true if anything changed.
+bool applyStyle(TextItem& t, const TextStyleChange& c);
 
 // The text's box in mm. The width is an estimate from the character count
 // (the platform measures the real font when drawing); good enough to pick

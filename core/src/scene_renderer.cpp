@@ -75,7 +75,8 @@ void SceneRenderer::drawTexts(Canvas& canvas, const Document& doc, const ViewTra
         s.add(view.toScreen({b.minX, b.minY}));
         s.add(view.toScreen({b.maxX, b.maxY}));
         // The font size that makes a line about the text's height.
-        canvas.drawTextLeft(s, t.text, view.lengthToScreen(t.heightMm) * 0.78, textColor);
+        canvas.drawTextLeft(s, t.text, view.lengthToScreen(t.heightMm) * kTextEmPerHeight, textColor,
+                            t.font.empty() ? kDefaultTextFont : t.font, t.bold, t.italic);
         if (t.attachedTo)
             if (const Primitive* p = doc.findPrimitive(t.attachedTo->id)) {
                 const Vec2 q = pointOf(*p, t.attachedTo->ref);

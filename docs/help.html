@@ -164,6 +164,19 @@
 </table>
 <p>Also in the Options menu: <b>Handwriting test</b>, which runs the handwriting recognizers on the selected strokes (or the writing in progress) and shows what each one read and how long it took, with a Copy button.</p>
 
+<h3 id="ribbon-text">Text</h3>
+<p>These change the selected text (tapped, or several lassoed), or the text being typed in the text box. With no text selected they set the style for new text. The Font and Size buttons show the current font and height.</p>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-button="Font">Font</td><td>Opens a finger-sized list of the installed fonts, each shown in itself, with good drawing fonts (Segoe UI, Arial, ISOCPEUR or osifont if installed, Consolas) at the top. A tap picks.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Size">Size</td><td>Picks a text height from the standard lettering sizes (1.8, 2.5, 3.5, 5, 7, 10, 14, 20&nbsp;mm; the point size is shown too).</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Smaller">Smaller</td><td>Makes the text a fifth smaller.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>[</kbd></td></tr>
+  <tr><td class="btn" data-button="Bigger">Bigger</td><td>Makes the text a quarter bigger.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>]</kbd></td></tr>
+  <tr><td class="btn" data-button="Bold">Bold</td><td>Bold on or off.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>B</kbd></td></tr>
+  <tr><td class="btn" data-button="Italic">Italic</td><td>Italic on or off.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>I</kbd></td></tr>
+</table>
+<p>Written text still takes its height from the handwriting; it uses the font, bold and italic set here. Typed text uses all of it.</p>
+
 <h3 id="ribbon-help">Help</h3>
 <table>
   <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
@@ -256,6 +269,14 @@
   <tr><td class="btn" data-bar="Clean up">Clean up</td><td>Cleans up just those strokes.</td><td class="key"><kbd>C</kbd></td></tr>
 </table>
 
+<h3 id="bar-texts">Several texts lassoed</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn">Font, Size</td><td>Change all of them at once (one undo step).</td><td class="key"></td></tr>
+  <tr><td class="btn" data-bar="Bold">Bold</td><td>Bold on or off for all of them.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>B</kbd></td></tr>
+  <tr><td class="btn" data-bar="Italic">Italic</td><td>Italic on or off for all of them.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>I</kbd></td></tr>
+</table>
+
 <h3 id="bar-writing">Writing in the Text tool</h3>
 <figure>
   <img src="images/help-text-guesses.png" alt="Handwriting with the recognizer's guesses on the bar above it">
@@ -274,6 +295,8 @@
 <table>
   <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
   <tr><td class="btn" data-bar="Edit">Edit</td><td>Opens a box to change the text.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-bar="Font">Font</td><td>Picks the font (as the ribbon's Font button).</td><td class="key"></td></tr>
+  <tr><td class="btn" data-bar="Size">Size</td><td>Picks the height (as the ribbon's Size button).</td><td class="key"></td></tr>
   <tr><td class="btn" data-bar="To ink">To ink</td><td>Turns written text back into the handwriting it came from.</td><td class="key"></td></tr>
   <tr><td class="btn" data-bar="Delete">Delete</td><td>Deletes the text.</td><td class="key"><kbd>Del</kbd></td></tr>
 </table>
@@ -301,7 +324,8 @@
   <li><b>Write it</b>: choose <b>Text</b> (<kbd>T</kbd>) and write. The strokes show in blue and are not added to the sketch. After a 1&nbsp;second pause (or <b>Done</b>) Windows reads them and the bar shows the guesses. Tap the right one: it becomes text where you wrote it, at about the size you wrote it, and keeps your handwriting (<b>To ink</b> brings it back). Writing more after the guesses appear reads it all again.</li>
   <li><b>Type it</b>: in the Text tool, tap an empty spot. A text box opens; type with the keyboard, the touch keyboard (it pops up for pen and touch), or Windows' pen writing into the box. <kbd>Enter</kbd> or tapping elsewhere keeps it, <kbd>Esc</kbd> cancels. Tap a text in the Text tool to edit it. Typed text is 3.5&nbsp;mm high.</li>
   <li><b>Labels</b>: a new text within about 12&nbsp;mm of a piece's end, middle or centre is attached to it and moves with it; a dashed leader line joins them when it sits away.</li>
-  <li><b>Select tool</b>: tap a text to select it, drag it to move it; the bar has Edit, To ink and Delete.</li>
+  <li><b>Select tool</b>: tap a text to select it, drag it to move it; the bar has Edit, Font, Size, To ink and Delete. Lasso several texts to change their font and size together.</li>
+  <li><b>Font and size</b>: the ribbon's <a href="#ribbon-text">Text group</a> sets the font, height, bold and italic of the selected text, of the text being typed, or (with nothing selected) of new text. Written text keeps the height of your handwriting.</li>
   <li><b>Handwriting already on the sketch</b>: lasso it and tap <b>To text</b>.</li>
 </ul>
 <div class="note">Handwriting recognition is Windows' own. It needs the language's handwriting feature installed: Settings &gt; Time &amp; language &gt; Language &amp; region &gt; (language) &gt; Language options &gt; Handwriting.</div>
@@ -327,7 +351,7 @@
   <tr><th>Menu</th><th>Items</th></tr>
   <tr><td class="btn">File</td><td>New <kbd>Ctrl</kbd>+<kbd>N</kbd>, Open <kbd>Ctrl</kbd>+<kbd>O</kbd>, Save <kbd>Ctrl</kbd>+<kbd>S</kbd>, Save As <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, Exit</td></tr>
   <tr><td class="btn">Edit</td><td>Undo <kbd>Ctrl</kbd>+<kbd>Z</kbd>, Redo <kbd>Ctrl</kbd>+<kbd>Y</kbd> (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>), Clear all <kbd>Ctrl</kbd>+<kbd>Del</kbd></td></tr>
-  <tr><td class="btn">Sketch</td><td>Draw <kbd>D</kbd>, Select <kbd>S</kbd>, Erase <kbd>E</kbd>, Text <kbd>T</kbd>, Selected strokes: to text, Select all <kbd>Ctrl</kbd>+<kbd>A</kbd>, Clean up <kbd>C</kbd>, Accept suggestions <kbd>Enter</kbd>, Reject all <kbd>Esc</kbd>; Selected piece: next shape <kbd>L</kbd>, make it (Line or circle, Arc, Spline, None), Selected pieces: join into one spline <kbd>P</kbd>, Spline: add a control point, Spline: delete the picked control point <kbd>Del</kbd>, Selected piece: merge with neighbour <kbd>M</kbd>, remove constraints, delete <kbd>Del</kbd></td></tr>
+  <tr><td class="btn">Sketch</td><td>Draw <kbd>D</kbd>, Select <kbd>S</kbd>, Erase <kbd>E</kbd>, Text <kbd>T</kbd>, Selected strokes: to text, Text style (Font, Size, Bigger <kbd>Ctrl</kbd>+<kbd>]</kbd>, Smaller <kbd>Ctrl</kbd>+<kbd>[</kbd>, Bold <kbd>Ctrl</kbd>+<kbd>B</kbd>, Italic <kbd>Ctrl</kbd>+<kbd>I</kbd>), Select all <kbd>Ctrl</kbd>+<kbd>A</kbd>, Clean up <kbd>C</kbd>, Accept suggestions <kbd>Enter</kbd>, Reject all <kbd>Esc</kbd>; Selected piece: next shape <kbd>L</kbd>, make it (Line or circle, Arc, Spline, None), Selected pieces: join into one spline <kbd>P</kbd>, Spline: add a control point, Spline: delete the picked control point <kbd>Del</kbd>, Selected piece: merge with neighbour <kbd>M</kbd>, remove constraints, delete <kbd>Del</kbd></td></tr>
   <tr><td class="btn">View</td><td>Pen readout <kbd>F2</kbd>, Zoom in <kbd>Ctrl</kbd>+<kbd>=</kbd>, Zoom out <kbd>Ctrl</kbd>+<kbd>-</kbd>, Reset zoom <kbd>Ctrl</kbd>+<kbd>0</kbd>, Thinner pen <kbd>[</kbd>, Thicker pen <kbd>]</kbd>, Fingers draw, Show ink only, Show ink and geometry, Show geometry, Next view <kbd>V</kbd>, Show constraints <kbd>K</kbd></td></tr>
   <tr><td class="btn">Options</td><td>Auto join, Snap while dragging, Screen size, Screen info, Handwriting test</td></tr>
   <tr><td class="btn">Help</td><td>User guide <kbd>F1</kbd>, About PenSketch</td></tr>

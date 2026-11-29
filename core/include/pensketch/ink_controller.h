@@ -165,7 +165,9 @@ public:
     // keyboard); a tap on a text asks to edit it.
     TextRecognizer* recognizer = nullptr;
     double textPauseMs = 1000.0;
-    double textHeightMm = kDefaultTextHeightMm;  // typed text
+    // The style for new text: typed text uses all of it; written text takes
+    // its height from the ink and the rest from here.
+    TextStyle textStyle;
     double labelAttachMm = 12.0;  // a new text within this of a piece becomes its label
     // Call regularly (a timer) with the time on the same clock as pen events.
     // Returns true if it recognized the writing.
@@ -188,6 +190,16 @@ public:
     TextId addText(Vec2 anchor, const std::string& text);  // typed; attaches to a nearby piece
     bool setTextString(TextId id, const std::string& text);  // empty deletes it
     bool deleteText(TextId id);
+    // Every selected text: the one tapped, or those lassoed.
+    std::vector<TextId> selectedTexts() const;
+    // The Text controls: with text selected they change it (one undo step for
+    // all of it); with none they set the style for new text. Returns true if
+    // a text changed.
+    bool applyTextStyle(const TextStyleChange& c);
+    // What the controls show: the first selected text's style, or the style for new text.
+    TextStyle currentTextStyle() const;
+    // A change to one text (one undo step).
+    bool setTextStyle(TextId id, const TextStyleChange& c);
     bool textToInk(TextId id);  // a written text goes back to the handwriting
     TextId selectedText() const { return selectedText_; }
     void selectText(TextId id);
@@ -292,6 +304,7 @@ private:
     std::vector<std::string> candidates_;
     std::optional<TextEditRequest> editRequest_;
     TextId selectedText_ = 0;
+    std::vector<TextId> lassoTexts_;  // texts picked with the lasso
     TextId dragText_ = 0;
     Vec2 dragTextGrab_;
     std::vector<TextItem> dragTextBefore_;

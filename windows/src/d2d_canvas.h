@@ -58,7 +58,8 @@ public:
     void fillRect(const Rect& r, const Color& color) override;
     void fillRoundedRect(const Rect& r, double radius, const Color& color) override;
     void drawText(const Rect& box, const std::string& text, double sizePx, const Color& color, Font font) override;
-    void drawTextLeft(const Rect& box, const std::string& text, double sizePx, const Color& color) override;
+    void drawTextLeft(const Rect& box, const std::string& text, double sizePx, const Color& color,
+                      const std::string& font = {}, bool bold = false, bool italic = false) override;
 
 private:
     bool createDeviceResources();
@@ -76,6 +77,7 @@ private:
     IDWriteTextFormat* labelFormat_ = nullptr;  // centred, sized to the label radius
     float labelFormatSize_ = 0.f;
     std::map<std::pair<int, int>, IDWriteTextFormat*> centredFormats_;  // (font, size in 1/4 px)
+    std::map<std::pair<std::wstring, int>, IDWriteTextFormat*> leftFormats_;  // (family, size in 1/4 px)
     std::wstring iconFamily_;  // "Segoe Fluent Icons", or "Segoe MDL2 Assets" before Windows 11
     ID2D1HwndRenderTarget* target_ = nullptr;
     ID2D1BitmapRenderTarget* cache_ = nullptr;

@@ -175,6 +175,9 @@ json::Value documentToJson(const Document& doc) {
         jt.set("text", t.text);
         jt.set("at", vecToJson(t.anchor));
         jt.set("height", roundTo(t.heightMm, 1e-4));
+        if (!t.font.empty()) jt.set("font", t.font);
+        if (t.bold) jt.set("bold", true);
+        if (t.italic) jt.set("italic", true);
         if (t.attachedTo) {
             json::Value ja;
             ja.set("p", static_cast<unsigned long long>(t.attachedTo->id));
@@ -358,6 +361,9 @@ Document documentFromJson(const json::Value& root) {
             t.anchor = vecFromJson(require(jt, "at"), "at");
             if (const json::Value* h = jt.find("height")) t.heightMm = number(*h, "a text height");
             if (!(t.heightMm > 0)) bad("a text height is not positive");
+            if (const json::Value* f = jt.find("font"); f && f->isString()) t.font = f->asString();
+            if (const json::Value* v = jt.find("bold"); v && v->isBool()) t.bold = v->asBool();
+            if (const json::Value* v = jt.find("italic"); v && v->isBool()) t.italic = v->asBool();
             if (const json::Value* ja = jt.find("attachedTo"); ja && ja->isObject()) {
                 TextAttachment at;
                 at.id = idFrom(*ja, "p");
