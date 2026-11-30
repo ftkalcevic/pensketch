@@ -60,6 +60,9 @@
 
 <nav class="toc" aria-label="Contents">
   <a href="#start">Getting started</a>
+  <a href="#workspace">The 3D workspace</a>
+  <a href="#sketchmode">Sketch mode</a>
+  <a href="#features">Extrude and Cut</a>
   <a href="#input">Pen, touch and mouse</a>
   <a href="#ribbon">The ribbon</a>
   <a href="#cleanup">Clean up: ink to geometry</a>
@@ -71,7 +74,7 @@
   <a href="#constraints">Constraints</a>
   <a href="#construction">Construction lines</a>
   <a href="#mirror">Mirror</a>
-  <a href="#view3d">The 3D view</a>
+  <a href="#view3d">Turning the view</a>
   <a href="#cleanup3d">3D clean up</a>
   <a href="#dimensions">Dimensions</a>
   <a href="#text">Text and labels</a>
@@ -84,13 +87,75 @@
 
 <h2 id="start">Getting started</h2>
 <ol>
+  <li>PenSketch opens in the 3D workspace: the origin and its three planes (XY, XZ, YZ). Tap a plane (on screen or in the <b>Model tree</b>), then tap <b>Sketch</b>. The view turns to look straight at the plane and shows its grid.</li>
   <li>Draw with the pen. Strokes are plain ink until you ask for more.</li>
   <li>Tap <b>Clean up</b>. The ink becomes lines, arcs and circles, joined where strokes meet, and green labels suggest constraints (horizontal, perpendicular, tangent...).</li>
   <li>Tap a label to switch it off (grey) or on. The dashed lines preview the result. Tap <b>Accept</b> to apply the green ones.</li>
   <li>Switch to <b>Select</b> to drag ends and pieces around; constraints keep holding as you drag.</li>
-  <li><b>Save</b> the sketch (a JSON file). Everything is undoable with <b>Undo</b>.</li>
+  <li>Tap <b>Finish sketch</b> (or <kbd>Esc</kbd> with nothing pending) to go back to 3D. Double-tap the sketch (or its row in the tree) to edit it again.</li>
+  <li><b>Save</b> the design (a JSON file). Everything is undoable with <b>Undo</b>.</li>
 </ol>
+
+<h2 id="workspace">The 3D workspace</h2>
+<p>The main view is one 3D workspace. Every 2D sketch lives on a plane: one of the origin planes, a flat face of a solid, or (for free ink) the screen. The origin planes are drawn as faint labelled squares, blue XY (the ground), green XZ (the front) and red YZ (the side), with short X, Y and Z axes at the origin. Other sketches and solids are shown in 3D around them.</p>
+<figure>
+  <img src="images/help-workspace.png" alt="The 3D workspace in an isometric view: the three origin planes, a test solid with its top face highlighted, a sketch on the XY plane, and the model tree on the left">
+  <figcaption>The workspace: the origin planes, a sketch on XY and a test solid whose top face is selected (orange). The model tree is on the left.</figcaption>
+</figure>
+<ul>
+  <li><b>Hover</b> (pen held above the screen, or the mouse) highlights the plane, flat face or sketch a tap would pick (blue).</li>
+  <li><b>Tap</b> picks it (orange). Then <b>Sketch</b> starts a new sketch on that plane or face, or edits the selected sketch. <b>Double-tap</b> a sketch to edit it straight away.</li>
+  <li>A <b>pen stroke</b> outside sketch mode is free ink, lying on the screen plane (a "Free ink" sketch). <b>3D clean up</b> reads 3D drawings in it into solids, as before.</li>
+  <li><b>The model tree</b> (left) lists the origin planes and the sketches. Tap a row to select it, double-tap a sketch to edit it; tap the header (or <b>Model tree</b> on the ribbon) to fold it away. Rows are about 8&nbsp;mm high on the glass.</li>
+</ul>
+<figure>
+  <img src="images/help-free-ink.png" alt="A cube drawn as free ink in the 3D workspace, with 3D clean up's suggestion over it">
+  <figcaption>Free ink on the screen plane, read by 3D clean up.</figcaption>
+</figure>
+
+<h2 id="sketchmode">Sketch mode</h2>
+<p>In sketch mode the camera looks straight at the sketch's plane (its X to the right) and a grid is drawn on it. The pen's points are cast onto the plane, so every 2D tool works exactly as on the page: clean up, suggestions, constraints, dimensions, splines, snapping, text, mirror, construction lines and the number pad. The ribbon shows the 2D groups only in sketch mode. Other sketches stay visible, dimmed.</p>
+<figure>
+  <img src="images/help-sketch-mode.png" alt="Sketch mode on the XY plane: a grid, a cleaned-up rectangle and a diamond with green suggestion labels">
+  <figcaption>Sketch mode on the XY plane, after Clean up.</figcaption>
+</figure>
+<table>
+  <tr><th>Input</th><th>In sketch mode</th></tr>
+  <tr><td class="btn">Pen</td><td>The current tool (draw, select, erase, text), as on the page.</td></tr>
+  <tr><td class="btn">One finger</td><td>Pans across the plane (taps still toggle labels and pick pieces).</td></tr>
+  <tr><td class="btn">Two fingers</td><td>Zoom. There is no turning in sketch mode.</td></tr>
+  <tr><td class="btn">Mouse</td><td>Left button draws, right or middle drag pans, <kbd>Ctrl</kbd>+wheel zooms.</td></tr>
+</table>
+<p><b>Finish sketch</b>, or <kbd>Esc</kbd> when nothing is pending (no suggestions, selection or writing, Draw tool), leaves sketch mode and eases the camera back to where it was. A sketch you start but never draw in goes away again. Each sketch keeps its own undo history.</p>
+<figure>
+  <img src="images/help-workspace-sketches.png" alt="The view turned: a sketch on the XY plane and a sketch on the top face of a plate, both drawn in 3D">
+  <figcaption>Turned round: a sketch on XY and one on the plate's top face, both on their planes.</figcaption>
+</figure>
 <p>Everything can be done with a pen or a finger alone: the ribbon buttons and the floating bars are sized for fingers (about 9&nbsp;mm and 11&nbsp;mm on the glass). The menus and keyboard shortcuts work too.</p>
+
+<h2 id="features">Extrude and Cut: making the part</h2>
+<p>Closed shapes in a sketch (lines, arcs, circles and splines joined end to end; construction lines don't count) become solid: <b>Extrude</b> adds material, <b>Cut</b> takes it away. A shape inside another is a hole in it, and a line across a shape splits it in two. Features are built in order into one part with OpenCASCADE, and the part is drawn with Direct3D (shaded, with its edges, hidden parts hidden).</p>
+<ol>
+  <li>Select a sketch (tap it, or its row in the model tree) and tap <b>Extrude</b> or <b>Cut</b>. In sketch mode the same buttons finish the sketch and start straight away.</li>
+  <li>The sketch's closed shapes are shaded; the chosen ones are blue. Tap a shape to add it or take it away. A preview of the result shows at once.</li>
+  <li>Drag the orange arrow along its direction to set the depth, or tap the depth label (or <b>Depth</b> on the bar) for the number pad. <b>Flip</b> goes the other way; <b>Symmetric</b> (extrude) goes half each side of the sketch; <b>Through all</b> (cut, the default) cuts right through.</li>
+  <li><b>OK</b> (or <kbd>Enter</kbd>) keeps it; <b>Cancel</b> (or <kbd>Esc</kbd>) drops it.</li>
+</ol>
+<figure>
+  <img src="images/help-extrude-edit.png" alt="Editing an extrude: the chosen shape in blue, the orange depth arrow with its 10 mm label, and the bar with OK, Cancel, Depth, Flip and Symmetric">
+  <figcaption>Editing an extrude: the arrow, the depth, and the bar.</figcaption>
+</figure>
+<p>The features are listed in the model tree under <b>Features</b> (one that can't be built is marked <i>failed</i> in red, and the rest still build). <b>Double-tap</b> a feature to change its depth or its shapes; <b>Delete</b> removes the selected feature. Editing a sketch rebuilds the features that use it, so the part follows. <b>Undo</b> and <b>Redo</b> cover adding, changing and deleting features.</p>
+<p><b>Sketching on a face of the part</b>: tap a flat face, then <b>Sketch</b>. The sketch's plane hangs on to that face: when the part is rebuilt (a deeper plate), the plane and everything drawn on it move with the face.</p>
+<figure>
+  <img src="images/help-part.png" alt="A plate extruded from a rectangle on XY, a hole cut through it from a circle on its top face, and a boss extruded from another circle on the top face">
+  <figcaption>A plate (Extrude 1), a hole cut through from its top face (Cut 1), and a boss on the top face (Extrude 2).</figcaption>
+</figure>
+<figure>
+  <img src="images/help-part-thicker.png" alt="The same part with the plate made 20.7 mm deep: the hole still goes through and the boss sits on the new top face">
+  <figcaption>The plate made deeper: the hole and the boss follow the top face.</figcaption>
+</figure>
+<p>Without OpenCASCADE (a build without it) only plain extrudes work, each a piece of its own; cuts are marked failed.</p>
 
 <h2 id="input">Pen, touch and mouse</h2>
 <table>
@@ -98,7 +163,7 @@
   <tr><td class="btn">Pen tip</td><td>Does what the current tool does: draws (Draw), lassoes or drags handles (Select), erases (Erase), writes text (Text). Pressure sets the line width.</td></tr>
   <tr><td class="btn">Pen eraser end</td><td>Erases whatever the tool is. Touching a cleaned-up piece erases the stroke it came from.</td></tr>
   <tr><td class="btn">Pen barrel button</td><td>Select, whatever the tool: hold it as the tip touches and that stroke works as the Select tool (tap a piece, text or dimension to select it, drag a handle, lasso from empty space). The ribbon shows Select while it is held. After selecting, the piece's bar works as usual; touching empty space with the plain tip goes straight back to the tool you had (and draws), as does a selection that empties. The eraser end still erases.</td></tr>
-  <tr><td class="btn">One finger</td><td>Pans the page. A tap on a suggestion label, a piece or a text taps it; a finger on a handle (Select tool) drags it.</td></tr>
+  <tr><td class="btn">One finger</td><td>Sketch mode: pans the plane (outside it: turns the view). A tap on a suggestion label, a piece or a text taps it; a finger on a handle (Select tool) drags it.</td></tr>
   <tr><td class="btn">Two fingers</td><td>Pinch to zoom (and pan).</td></tr>
   <tr><td class="btn">Palm</td><td>Ignored while the pen is near the screen.</td></tr>
   <tr><td class="btn">Mouse</td><td>Left button acts like the pen; <kbd>Shift</kbd>+drag erases; right or middle drag pans; <kbd>Ctrl</kbd>+wheel zooms, the wheel scrolls.</td></tr>
@@ -151,20 +216,31 @@
   <tr><td class="btn" data-button="Suggest">Suggest</td><td>Suggests constraints for what changed: the selected piece(s), else what the last drag moved, else everything. Tap labels to switch them, then Accept or Reject.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>G</kbd></td></tr>
 </table>
 
-<h3 id="ribbon-3d">3D</h3>
+<h3 id="ribbon-3d">Model and the 3D view (outside sketch mode)</h3>
 <table>
   <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
-  <tr><td class="btn" data-button="3D clean up">3D clean up</td><td>Reads the 3D drawings on the page (the selected strokes, or every stroke not read yet) into solids, shown as suggestions. See <a href="#cleanup3d">3D clean up</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd></td></tr>
-  <tr><td class="btn" data-button="Sketch">Sketch</td><td>Back to the page: ink, geometry and everything above.</td><td class="key"><kbd>F3</kbd></td></tr>
-  <tr><td class="btn" data-button="3D">3D</td><td>The 3D view of the sketch's solids. See <a href="#view3d">The 3D view</a>.</td><td class="key"><kbd>F4</kbd></td></tr>
-  <tr><td class="btn" data-button="Fit">Fit</td><td>Frames all the solids without turning the view (or a 100&nbsp;mm space when there are none).</td><td class="key"><kbd>Home</kbd></td></tr>
+  <tr><td class="btn" data-button="Sketch">Sketch</td><td>Starts a sketch on the selected plane or flat face, or edits the selected sketch. See <a href="#sketchmode">Sketch mode</a>.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Extrude">Extrude</td><td>Makes the selected sketch's closed shapes solid. See <a href="#features">Extrude and Cut</a>.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Cut">Cut</td><td>Cuts the selected sketch's closed shapes out of the part (through all to start with).</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Delete">Delete</td><td>Deletes the selected feature (Undo brings it back), or a sketch no feature uses (asks first; can't be undone).</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Model tree">Model tree</td><td>Shows or folds away the model tree (the planes and sketches).</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="3D clean up">3D clean up</td><td>Reads 3D drawings (free ink outside sketch mode; in sketch mode, the sketch's selected strokes or every stroke not read yet) into solids, shown as suggestions. See <a href="#cleanup3d">3D clean up</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd></td></tr>
+  <tr><td class="btn" data-button="Fit">Fit</td><td>Frames everything and the origin planes without turning the view. In sketch mode: the sketch.</td><td class="key"><kbd>Home</kbd></td></tr>
   <tr><td class="btn" data-button="Iso">Iso</td><td>The isometric view, from the front right and above, framed.</td><td class="key"></td></tr>
   <tr><td class="btn" data-button="Front">Front</td><td>Straight at the front (looking along +Y), framed.</td><td class="key"></td></tr>
   <tr><td class="btn" data-button="Top">Top</td><td>Straight down, framed.</td><td class="key"></td></tr>
   <tr><td class="btn" data-button="Right">Right</td><td>Straight at the right side (looking along &minus;X), framed.</td><td class="key"></td></tr>
-  <tr><td class="btn" data-button="Perspective">Perspective</td><td>On: perspective, as the eye sees it. Off (the default): orthographic, at true size like the page.</td><td class="key"></td></tr>
-  <tr><td class="btn" data-button="Test solid">Test solid</td><td>For now: adds a plate with a boss and a lying cylinder, to try the 3D view. Undo removes it.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Perspective">Perspective</td><td>On: perspective, as the eye sees it. Off (the default): orthographic, at true size.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Test solid">Test solid</td><td>For now: adds a plate with a boss and a lying cylinder, to try the view and sketching on a face. Undo removes it.</td><td class="key"></td></tr>
 </table>
+<p>Accept and Reject are on this ribbon too, for 3D clean up's suggestions.</p>
+
+<h3 id="ribbon-sketchmode">Sketch mode</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-button="Finish sketch">Finish sketch</td><td>Leaves sketch mode: the camera eases back to the 3D view you had.</td><td class="key"><kbd>Esc</kbd></td></tr>
+</table>
+<p>Extrude and Cut are here too: they finish the sketch and start the feature on it. The Tools, Sketch, View, Options and Text groups are shown in sketch mode.</p>
 
 <h3 id="ribbon-view">View</h3>
 <table>
@@ -267,6 +343,17 @@
   <img src="images/help-piece-bar.png" alt="The bar for a selected line: To Arc, Merge, Free, Delete">
   <figcaption>The bar for a selected line.</figcaption>
 </figure>
+
+<h3 id="bar-feature">Extrude or Cut being made or changed</h3>
+<table>
+  <tr><th>Button</th><th>What it does</th></tr>
+  <tr><td class="btn" data-bar="OK">OK</td><td>Keeps the feature (also <kbd>Enter</kbd>).</td></tr>
+  <tr><td class="btn">Cancel</td><td>Drops it, or the change (also <kbd>Esc</kbd>).</td></tr>
+  <tr><td class="btn" data-bar="Depth">Depth</td><td>The number pad for the depth (or tap the depth label by the arrow).</td></tr>
+  <tr><td class="btn">Flip</td><td>The other way: an extrude goes along the plane's normal unless flipped, a cut against it.</td></tr>
+  <tr><td class="btn" data-bar="Symmetric">Symmetric</td><td>Extrude: half the depth each side of the sketch.</td></tr>
+  <tr><td class="btn" data-bar="Through all">Through all</td><td>Cut: right through the part (on), or the depth you set (off).</td></tr>
+</table>
 
 <h3 id="bar-piece">A selected piece</h3>
 <table>
@@ -413,30 +500,30 @@
 <p>The copies are ordinary pieces (with mirrored ink), selected afterwards, and tied to the originals by symmetric constraints: ends and circle centres mirror each other about the line, and arcs and circles keep the same radius. So the two sides stay mirror images: drag, dimension or constrain one side and the other follows. Joins and constraints among the mirrored pieces are copied too (level and upright only when the mirror line is itself level or upright). A point on the mirror line isn't doubled: the copy meets the original there, and the point stays on the line; a line lying along the mirror line, or a circle centred on it, isn't copied. So half a profile drawn against a centre line mirrors into one closed shape. One undo step.</p>
 <p>To let one side differ, delete a symmetric label (<b>Labels</b> on, tap it) or use <b>Free</b> on a piece. Dimensions and text aren't mirrored yet.</p>
 
-<h2 id="view3d">The 3D view</h2>
-<p>The start of 3D: <b>3D</b> (or <kbd>F4</kbd>) shows the sketch's solids, shaded, with their edges and outlines, over a 10&nbsp;mm grid on the ground (X red, Y green; Z is up), and an axis triad in the corner. <b>Sketch</b> (<kbd>F3</kbd>) goes back to the page. Solids come from <a href="#cleanup3d">3D clean up</a> (and, for trying the view, <b>Test solid</b>).</p>
+<h2 id="view3d">Turning the view</h2>
+<p>Outside sketch mode the view turns about its middle. Solids are shaded, with their edges and outlines; an axis triad sits in the corner (X red, Y green, Z blue; Z is up).</p>
 <figure>
-  <img src="images/help-3d-view.png" alt="A shaded plate with an upright boss and a cylinder lying on it, in the isometric 3D view over a ground grid">
-  <figcaption>Test solid in the 3D view (isometric, orthographic).</figcaption>
+  <img src="images/help-3d-view.png" alt="A shaded plate with an upright boss and a cylinder lying on it, in the isometric view">
+  <figcaption>Test solid (isometric, orthographic).</figcaption>
 </figure>
 <table>
-  <tr><th>Input</th><th>In the 3D view</th></tr>
-  <tr><td class="btn">Pen or one finger</td><td>Drag to turn the view about its middle.</td></tr>
-  <tr><td class="btn">Pen with the barrel button</td><td>Drag to move the view.</td></tr>
+  <tr><th>Input</th><th>Outside sketch mode</th></tr>
+  <tr><td class="btn">One finger</td><td>Drag to turn the view; a tap picks.</td></tr>
   <tr><td class="btn">Two fingers</td><td>Move together to move the view; pinch to zoom.</td></tr>
-  <tr><td class="btn">Mouse</td><td>Left drag turns, right or middle drag moves, the wheel zooms about the pointer.</td></tr>
+  <tr><td class="btn">Pen</td><td>A tap picks; a stroke is free ink. With the barrel button held, drag to turn the view.</td></tr>
+  <tr><td class="btn">Mouse</td><td>Left drag turns (a click picks), right or middle drag moves, the wheel zooms about the pointer.</td></tr>
 </table>
-<p>Solids are saved in the sketch file (format version 7). Undo covers adding them.</p>
+<p>Planes, sketches, solids and the view are saved in the file (format version 8).</p>
 
 <h2 id="cleanup3d">3D clean up</h2>
-<p>Draw a 3D object on the page the way you would on paper, then tap <b>3D clean up</b> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>). It reads what it can into solids:</p>
+<p>Draw a 3D object the way you would on paper (with the pen in the 3D workspace it lands on the screen plane as free ink; or in a sketch), then tap <b>3D clean up</b> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>). It reads what it can into solids:</p>
 <ul>
   <li><b>Boxes</b> and <b>extruded shapes</b>: an outline (a rectangle, an L, a triangle...) and the parallel edges going back. Plates, blocks, L brackets, steps and wedges.</li>
   <li><b>Cylinders</b>: an ellipse for one end and two parallel side lines (upright or lying down). The far end can be drawn as a half ellipse, a line, or left out.</li>
   <li><b>Holes</b> drawn on a face (an ellipse, or a small closed shape) are noticed and kept with the body, but not cut yet.</li>
 </ul>
 <p>Draw in <b>isometric</b> style (verticals upright, the other two directions at about &plusmn;30&deg;) or <b>oblique</b> style (the front face square-on, depth edges going back at an angle). Verticals must be upright. Draw only the edges you can see; the hidden ones are worked out. One edge per stroke is easiest, but strokes that turn corners are fine, and corners may have small gaps or overshoots (up to about 7&nbsp;mm). Each drawn object is read on its own, so different objects can use different styles.</p>
-<p>Each object found gets a <b>3D</b> label and its edges drawn over the ink (hidden edges dashed). Tap the label to switch it off; for an oblique drawing the first tap reads the depth at <b>half</b> length (&frac12;: cabinet style, where depth is drawn halved) instead of full length (cavalier, the default), the next tap switches it off, and the next back on. <b>Enter</b> (Accept) adds the switched-on ones as solids and shows the 3D view; <b>Esc</b> (Reject) drops them. The strokes used are kept and shown faded, and aren't read again. Undo takes it all back in one step.</p>
+<p>Each object found gets a <b>3D</b> label and its edges drawn over the ink (hidden edges dashed). Tap the label to switch it off; for an oblique drawing the first tap reads the depth at <b>half</b> length (&frac12;: cabinet style, where depth is drawn halved) instead of full length (cavalier, the default), the next tap switches it off, and the next back on. <b>Enter</b> (Accept) adds the switched-on ones as solids; <b>Esc</b> (Reject) drops them. The strokes used are kept and shown faded, and aren't read again. Undo takes it all back in one step.</p>
 <figure>
   <img src="images/help-cleanup3d.png" alt="3D clean up suggestions over a hand-drawn box, cylinder and wedge, with the recovered edges drawn over the ink and the hidden ones dashed">
   <figcaption>3D clean up on hand-drawn objects: each gets a 3D label and its recovered edges (hidden ones dashed).</figcaption>
@@ -495,7 +582,7 @@
 <h2 id="views">Views and the readout</h2>
 <ul>
   <li><b>Ink / Both / Geometry</b> choose what is drawn; <kbd>V</kbd> cycles them. <b>Labels</b> (<kbd>K</kbd>) shows accepted constraints.</li>
-  <li><b>Pan</b>: one finger, right or middle mouse drag, or the scroll wheel (<kbd>Shift</kbd>+wheel sideways). <b>Zoom</b>: two fingers, <kbd>Ctrl</kbd>+wheel, or the View buttons.</li>
+  <li><b>Pan</b> (sketch mode): one finger, right or middle mouse drag, or the scroll wheel (<kbd>Shift</kbd>+wheel sideways). <b>Zoom</b>: two fingers, <kbd>Ctrl</kbd>+wheel, or the View buttons.</li>
   <li><b>Pen width</b>: <kbd>[</kbd> thinner, <kbd>]</kbd> thicker (View menu).</li>
   <li><b>The readout</b> (<kbd>F2</kbd>): pen state, pressure and tilt, message and point rates, counts, the tool, the screen size and where it came from, and a hint for what to do next.</li>
 </ul>
@@ -513,21 +600,23 @@
   <tr><th>Menu</th><th>Items</th></tr>
   <tr><td class="btn">File</td><td>New <kbd>Ctrl</kbd>+<kbd>N</kbd>, Open <kbd>Ctrl</kbd>+<kbd>O</kbd>, Save <kbd>Ctrl</kbd>+<kbd>S</kbd>, Save As <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, Exit</td></tr>
   <tr><td class="btn">Edit</td><td>Undo <kbd>Ctrl</kbd>+<kbd>Z</kbd>, Redo <kbd>Ctrl</kbd>+<kbd>Y</kbd> (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>), Clear all <kbd>Ctrl</kbd>+<kbd>Del</kbd></td></tr>
-  <tr><td class="btn">Sketch</td><td>Draw <kbd>D</kbd>, Select <kbd>S</kbd>, Erase <kbd>E</kbd>, Text <kbd>T</kbd>, Selected strokes: to text, Text style (Font, Size, Bigger <kbd>Ctrl</kbd>+<kbd>]</kbd>, Smaller <kbd>Ctrl</kbd>+<kbd>[</kbd>, Bold <kbd>Ctrl</kbd>+<kbd>B</kbd>, Italic <kbd>Ctrl</kbd>+<kbd>I</kbd>), Select all <kbd>Ctrl</kbd>+<kbd>A</kbd>, Clean up <kbd>C</kbd>, Accept suggestions <kbd>Enter</kbd>, Reject all <kbd>Esc</kbd>; Selected piece: next shape <kbd>L</kbd>, make it (Line or circle, Arc, Spline, None), Selected pieces: join into one spline <kbd>P</kbd>, Spline: add a control point, Spline: delete the picked control point <kbd>Del</kbd>, Selected piece: merge with neighbour <kbd>M</kbd>, remove constraints, delete <kbd>Del</kbd>, Dimension <kbd>Ctrl</kbd>+<kbd>D</kbd>, Dimension to <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, Constrain <kbd>Ctrl</kbd>+<kbd>K</kbd>, Suggest <kbd>Ctrl</kbd>+<kbd>G</kbd>, Mirror <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>, Selected piece: construction or not, Draw construction lines</td></tr>
-  <tr><td class="btn">View</td><td>Full screen <kbd>F11</kbd>, Sketch <kbd>F3</kbd>, 3D view <kbd>F4</kbd>, 3D: fit everything <kbd>Home</kbd>, isometric, front, top, right, perspective, add a test solid, 3D clean up <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>; Pen readout <kbd>F2</kbd>, Zoom in <kbd>Ctrl</kbd>+<kbd>=</kbd>, Zoom out <kbd>Ctrl</kbd>+<kbd>-</kbd>, Reset zoom <kbd>Ctrl</kbd>+<kbd>0</kbd>, Thinner pen <kbd>[</kbd>, Thicker pen <kbd>]</kbd>, Fingers draw, Show ink only, Show ink and geometry, Show geometry, Next view <kbd>V</kbd>, Show constraints <kbd>K</kbd></td></tr>
+  <tr><td class="btn">Sketch</td><td>Sketch on the selected plane or face, Finish sketch <kbd>Esc</kbd>, Draw <kbd>D</kbd>, Select <kbd>S</kbd>, Erase <kbd>E</kbd>, Text <kbd>T</kbd>, Selected strokes: to text, Text style (Font, Size, Bigger <kbd>Ctrl</kbd>+<kbd>]</kbd>, Smaller <kbd>Ctrl</kbd>+<kbd>[</kbd>, Bold <kbd>Ctrl</kbd>+<kbd>B</kbd>, Italic <kbd>Ctrl</kbd>+<kbd>I</kbd>), Select all <kbd>Ctrl</kbd>+<kbd>A</kbd>, Clean up <kbd>C</kbd>, Accept suggestions <kbd>Enter</kbd>, Reject all <kbd>Esc</kbd>; Selected piece: next shape <kbd>L</kbd>, make it (Line or circle, Arc, Spline, None), Selected pieces: join into one spline <kbd>P</kbd>, Spline: add a control point, Spline: delete the picked control point <kbd>Del</kbd>, Selected piece: merge with neighbour <kbd>M</kbd>, remove constraints, delete <kbd>Del</kbd>, Dimension <kbd>Ctrl</kbd>+<kbd>D</kbd>, Dimension to <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, Constrain <kbd>Ctrl</kbd>+<kbd>K</kbd>, Suggest <kbd>Ctrl</kbd>+<kbd>G</kbd>, Mirror <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>, Selected piece: construction or not, Draw construction lines</td></tr>
+  <tr><td class="btn">View</td><td>Full screen <kbd>F11</kbd>, Model tree, Fit everything <kbd>Home</kbd>, Isometric, Front, Top, Right, Perspective, Add a test solid, 3D clean up <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>; Pen readout <kbd>F2</kbd>, Zoom in <kbd>Ctrl</kbd>+<kbd>=</kbd>, Zoom out <kbd>Ctrl</kbd>+<kbd>-</kbd>, Reset zoom <kbd>Ctrl</kbd>+<kbd>0</kbd>, Thinner pen <kbd>[</kbd>, Thicker pen <kbd>]</kbd>, Fingers draw, Show ink only, Show ink and geometry, Show geometry, Next view <kbd>V</kbd>, Show constraints <kbd>K</kbd></td></tr>
   <tr><td class="btn">Options</td><td>Auto join, Snap while dragging, Suggest constraints after a drag, Screen size, Screen info, Handwriting test</td></tr>
   <tr><td class="btn">Help</td><td>User guide <kbd>F1</kbd>, About PenSketch</td></tr>
 </table>
-<p><kbd>Esc</kbd> also cancels writing in progress, then drops suggestions, then deselects, then goes back to the Draw tool.</p>
+<p><kbd>Esc</kbd> also cancels writing in progress, then drops suggestions, then deselects, then goes back to the Draw tool, then (in sketch mode) finishes the sketch.</p>
 
 <h2 id="files">Saving and files</h2>
-<p>A sketch is one JSON file: the ink (every point with time, pressure and tilt), the geometry, the accepted constraints, and text with its handwriting. The format is documented in <a href="sketch-format.md">sketch-format.md</a>; it is versioned, and newer versions still read older files. A file can be opened by dropping it on <code>pensketch.exe</code>.</p>
+<p>A design is one JSON file: the planes, the sketches (each on its plane), solids and the view. Each sketch holds the ink (every point with time, pressure and tilt), the geometry, the accepted constraints, and text with its handwriting. The format is documented in <a href="sketch-format.md">sketch-format.md</a>; it is versioned, and newer versions still read older files: a sketch saved before version 8 opens as one sketch on the XY plane. A file can be opened by dropping it on <code>pensketch.exe</code>.</p>
 
 <h2 id="limits">Tips and limits</h2>
 <ul>
   <li>Draw one shape per stroke where you can; corners are found within a stroke, and separate strokes that meet are joined by Clean up and auto join.</li>
   <li>If a fit is wrong, select the stroke (lasso) and Clean up again, or tap the piece to step its shape.</li>
   <li>Constraints that conflict can't all be met; the preview disappears and Accept says so. Undo and switch one off.</li>
+  <li>Solids are drawn with Direct3D, with a depth buffer; sketches are drawn over them, so geometry on faces stays visible (and sketches behind solids show through). On a PC without Direct3D 11 everything is drawn with Direct2D, in painter's order.</li>
+  <li>3D clean up places its solids by where the drawing sits on its own plane (as before), not yet exactly where you drew them in 3D.</li>
   <li>Not yet: writing a dimension straight onto the sketch, rotated text, dragging several pieces at once, picking writing out of a mixed sketch automatically, and sending the sketch to Alibre Design (the next step).</li>
 </ul>
 

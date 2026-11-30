@@ -52,9 +52,17 @@ public:
     enum class StandardView { Iso, Front, Top, Right };
     void setView(StandardView v);
 
+    // Keeps distance in step with scale (perspective agrees with orthographic at the target).
+    void syncScaleAndDistance(bool fromScale);
+
 private:
     double focal() const;  // perspective focal length in px
-    void syncScaleAndDistance(bool fromScale);
 };
+
+// A camera part way from a to b (t 0 gives a, 1 gives b): target and scale
+// blended, yaw the short way round. The viewport and projection come from b.
+Camera3D blendCameras(const Camera3D& a, const Camera3D& b, double t);
+// Smooth start and stop for animations: 0 -> 0, 1 -> 1, flat at both ends.
+double easeInOut(double t);
 
 }  // namespace pensketch

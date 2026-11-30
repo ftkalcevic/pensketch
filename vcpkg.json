@@ -1,0 +1,17 @@
+{
+  "name": "pensketch",
+  "version-string": "0.1",
+  "description": "Pen sketching for mechanical design. The default build needs nothing from vcpkg; the occt feature brings OpenCASCADE, the geometry kernel for 3D features.",
+  "features": {
+    "occt": {
+      "description": "OpenCASCADE (OCCT) geometry kernel",
+      "dependencies": [
+        {
+          "name": "opencascade",
+          "default-features": false
+        }
+      ]
+    }
+  },
+  "builtin-baseline": "ba33ef1a2fb3c6519e819cd767bb8fd1677f1323"
+}

@@ -1,7 +1,87 @@
-# Sketch file format (version 6)
+# Design and sketch file format (version 9)
 
-PenSketch saves sketches as UTF-8 JSON. The file is also the hand-off from the
+PenSketch saves designs as UTF-8 JSON. The file is also the hand-off from the
 sketching machine to the Alibre machine, so it is versioned and documented here.
+
+## Features (version 9)
+
+Version 9 fills the `features` array (empty in version 8) and lets a plane
+follow a face of the part. Version 8 files load unchanged; readers before
+version 9 reject version 9 files.
+
+```json
+ "features": [
+  {"id": 1, "type": "extrude", "name": "Extrude 1", "sketch": 1, "regions": [[5, 5]], "depthType": "blind", "depth": 10},
+  {"id": 2, "type": "cut", "name": "Cut 1", "sketch": 2, "regions": [[0, 0]], "depthType": "throughAll", "depth": 10}
+ ],
+ "planes": [
+  {"id": 4, "name": "Face plane 1", "origin": [10, -20, 10], "normal": [0, 0, 1], "xAxis": [1, 0, 0],
+   "face": {"feature": 1, "role": "endCap"}}
+ ]
+```
+
+| Field | Meaning |
+|---|---|
+| `features` | Built in order into one part. A feature that can't be built is skipped (and shown as failed); the rest still build |
+| `type` | `extrude` (adds material, joined to the part) or `cut` (takes it away). Readers reject types they don't know |
+| `sketch` | The sketch whose closed regions it uses |
+| `regions` | A point inside each region used, `[x, y]` in the sketch's mm (y down). Regions are found again from the sketch's geometry on every rebuild: closed loops of lines, arcs, circles and splines (not construction), split where an end lands on another piece or two lines cross; a loop inside another is a hole in it. The region used is the innermost one containing the point. Empty: every region not inside another |
+| `depthType` | `blind` (`depth` from the sketch plane), `symmetric` (`depth` in all, half each side) or `throughAll` (cuts: right through the part) |
+| `depth` | mm |
+| `flipped` | Optional, true to go the other way. Unflipped, an extrude goes along the sketch plane's normal and a cut against it |
+| `planes[].face` | Optional: the plane is on this face of the part and follows it when the part is rebuilt (its origin and normal are where the face was when saved). `feature` and `role` (`startCap`: the face on the sketch plane side, `endCap`: the far face, `side`: swept by sketch piece `primitive`); `index` (optional, default 0): which region for a cap, which time the piece appears for a side |
+
+## The design (version 8)
+
+Version 8 is the 3D workspace: a design is planes, sketches on those planes,
+solids and the view. Each sketch's `content` is a whole one-sketch object in
+the version 7 layout described in the rest of this page (strokes, geometry,
+constraints, dimensions, text, and solids read from its ink by 3D clean up),
+so a sketch can be read on its own.
+
+```json
+{
+ "format": "pensketch",
+ "version": 8,
+ "units": {"length": "mm", "time": "ms", "angle": "deg"},
+ "planes": [
+  {"id": 1, "name": "XY", "origin": [0, 0, 0], "normal": [0, 0, 1], "xAxis": [1, 0, 0]},
+  {"id": 2, "name": "XZ", "origin": [0, 0, 0], "normal": [0, -1, 0], "xAxis": [1, 0, 0]},
+  {"id": 3, "name": "YZ", "origin": [0, 0, 0], "normal": [1, 0, 0], "xAxis": [0, 1, 0]},
+  {"id": 4, "name": "Face plane 1", "origin": [40, 25, 10], "normal": [0, 0, 1], "xAxis": [1, 0, 0]}
+ ],
+ "sketches": [
+  {"id": 1, "name": "Sketch 1", "plane": 1, "content": {"format": "pensketch", "version": 7, "strokes": [], "geometry": []}},
+  {"id": 2, "name": "Free ink 1", "plane": 5, "freeInk": true, "content": {"format": "pensketch", "version": 7, "strokes": []}}
+ ],
+ "solids": [],
+ "features": [],
+ "camera": {"target": [0, 0, 0], "yaw": -45, "pitch": 35.26, "scale": 3, "distance": 384, "perspective": false},
+ "activeSketch": 1
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `planes` | Every plane. Ids 1, 2 and 3 are always the origin planes XY (the ground, normal +Z), XZ (the front, normal -Y) and YZ (the side, normal +X); readers keep their own copies of those. Other planes (faces sketched on, screen planes for free ink) follow |
+| `origin`, `normal`, `xAxis` | World mm, Z up. The normal points towards the viewer looking straight at the plane; `xAxis` is its X (to the right); its Y is normal x X (up) |
+| `sketches` | In order. `plane` is a plane id; `freeInk` marks ink drawn on the 3D view (on the screen plane at the time) rather than a sketch made on purpose |
+| `content` | The sketch, as a version 7 one-sketch object |
+| `solids` | Solids of the design itself (not read from a sketch's ink), as in version 7 |
+| `features` | Modelling steps: empty in version 8; see version 9 above |
+| `camera` | The 3D view: the point it turns about, yaw about Z and pitch up from the ground (degrees), px per mm, eye distance, perspective or not |
+| `activeSketch` | Optional: the sketch being edited when saved |
+
+**Sketch coordinates on a plane.** A sketch's x and y (mm, y down, as below)
+map to world as `origin + x * xAxis - y * Y`, where `Y = normal x xAxis`. So
+on the XY plane a sketch looks, from the top, just as it did on the page:
+page y down is world -Y.
+
+**Older files.** A file of version 7 or older (no `planes`) loads as one
+sketch, "Sketch 1", on the XY plane, keeping its solids with it. Saving it
+again writes the current version. Readers before version 8 reject version 8 files.
+
+# One sketch (version 7 and older, and each sketch's content)
 
 ```json
 {

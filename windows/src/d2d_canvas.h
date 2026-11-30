@@ -3,7 +3,8 @@
 #pragma once
 
 #include <windows.h>
-#include <d2d1.h>
+#include <d2d1_1.h>
+#include <dxgi1_2.h>
 #include <dwrite.h>
 
 #include <map>
@@ -30,6 +31,12 @@ public:
     D2DCanvas& operator=(const D2DCanvas&) = delete;
 
     bool init(HWND hwnd);  // creates the factories
+    // Draws onto a Direct3D swap chain's back buffer (over the 3D scene)
+    // instead of its own window target. Call after init.
+    void attachSwapChain(IDXGIDevice* device, IDXGISwapChain1* swapChain);
+    bool onSwapChain() const { return swapChain_ != nullptr; }
+    // Before the swap chain's buffers are resized: lets go of them.
+    void releaseTarget();
     void resize(UINT width, UINT height);
     void setDpi(float dpi);  // scales the readout text
 
@@ -70,7 +77,13 @@ private:
     IDWriteTextFormat* centredFormat(Font font, float size);
 
     HWND hwnd_ = nullptr;
-    ID2D1Factory* factory_ = nullptr;
+    ID2D1Factory1* factory_ = nullptr;
+    IDXGIDevice* dxgiDevice_ = nullptr;        // not owned
+    IDXGISwapChain1* swapChain_ = nullptr;     // not owned
+    ID2D1Device* d2dDevice_ = nullptr;
+    ID2D1DeviceContext* dc_ = nullptr;
+    ID2D1Bitmap1* backBitmap_ = nullptr;
+    ID2D1HwndRenderTarget* hwndTarget_ = nullptr;
     ID2D1StrokeStyle* dashStyle_ = nullptr;  // for previews
     IDWriteFactory* dwrite_ = nullptr;
     IDWriteTextFormat* textFormat_ = nullptr;
@@ -79,7 +92,7 @@ private:
     std::map<std::pair<int, int>, IDWriteTextFormat*> centredFormats_;  // (font, size in 1/4 px)
     std::map<std::pair<std::wstring, int>, IDWriteTextFormat*> leftFormats_;  // (family, size in 1/4 px)
     std::wstring iconFamily_;  // "Segoe Fluent Icons", or "Segoe MDL2 Assets" before Windows 11
-    ID2D1HwndRenderTarget* target_ = nullptr;
+    ID2D1RenderTarget* target_ = nullptr;  // the window target, or the device context on the swap chain
     ID2D1BitmapRenderTarget* cache_ = nullptr;
     ID2D1SolidColorBrush* brush_ = nullptr;       // for target_
     ID2D1SolidColorBrush* cacheBrush_ = nullptr;  // for cache_

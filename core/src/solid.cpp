@@ -323,4 +323,39 @@ void drawAxisTriad(Canvas& canvas, const Camera3D& cam, Vec2 at, double len) {
     }
 }
 
+int drawMesh(Canvas& canvas, const std::vector<Vec3>& pos, const std::vector<Vec3>& nrm,
+             const std::vector<std::uint32_t>& idx, const Camera3D& cam, const SolidStyle& style) {
+    struct Tri {
+        std::size_t t;
+        double depth;
+    };
+    std::vector<Tri> tris;
+    for (std::size_t t = 0; t + 2 < idx.size(); t += 3) {
+        double d = 0;
+        for (int k = 0; k < 3; ++k) d += cam.project(pos[idx[t + static_cast<std::size_t>(k)]]).depth;
+        tris.push_back({t, d});
+    }
+    std::sort(tris.begin(), tris.end(), [](const Tri& a, const Tri& b) { return a.depth > b.depth; });
+    const Vec3 light = normalized(-cam.forward() + cam.up() * 0.7 + cam.right() * 0.35);
+    int drawn = 0;
+    for (const Tri& tr : tris) {
+        std::vector<Vec2> s;
+        Vec3 n;
+        bool ok = true;
+        for (int k = 0; k < 3; ++k) {
+            const std::uint32_t i = idx[tr.t + static_cast<std::size_t>(k)];
+            const auto p = cam.project(pos[i]);
+            if (cam.perspective && p.depth <= 1e-6) ok = false;
+            s.push_back(p.screen);
+            if (i < nrm.size()) n += nrm[i];
+        }
+        if (!ok) continue;
+        n = normalized(n);
+        const double k = 0.45 + 0.55 * std::max(0.0, dot(n, light)) + 0.1 * std::max(0.0, -dot(n, light));
+        canvas.fillPolygon(s, shade(style.fill, k));
+        ++drawn;
+    }
+    return drawn;
+}
+
 }  // namespace pensketch

@@ -53,12 +53,12 @@ Vec2 PointerInput::clientPosition(const POINTER_INFO& info) const {
 }
 
 PenEvent PointerInput::fromPen(const POINTER_PEN_INFO& p, PenAction action,
-                               const ViewTransform& view) const {
+                               const ScreenToSketch& toSketch) const {
     PenEvent e;
     e.action = action;
     e.kind = PointerKind::Pen;
     e.pointerId = p.pointerInfo.pointerId;
-    e.pos = view.toDocument(clientPosition(p.pointerInfo));
+    e.pos = toSketch(clientPosition(p.pointerInfo));
     e.timeMs = p.pointerInfo.PerformanceCount ? qpcToMs(static_cast<LONGLONG>(p.pointerInfo.PerformanceCount))
                                               : nowMs();
     e.hasPressure = (p.penMask & PEN_MASK_PRESSURE) != 0;
@@ -72,17 +72,17 @@ PenEvent PointerInput::fromPen(const POINTER_PEN_INFO& p, PenAction action,
 }
 
 PenEvent PointerInput::fromTouch(const POINTER_INFO& p, PenAction action,
-                                 const ViewTransform& view) const {
+                                 const ScreenToSketch& toSketch) const {
     PenEvent e;
     e.action = action;
     e.kind = PointerKind::Touch;
     e.pointerId = p.pointerId;
-    e.pos = view.toDocument(clientPosition(p));
+    e.pos = toSketch(clientPosition(p));
     e.timeMs = p.PerformanceCount ? qpcToMs(static_cast<LONGLONG>(p.PerformanceCount)) : nowMs();
     return e;
 }
 
-bool PointerInput::translatePointer(UINT msg, WPARAM wp, LPARAM, const ViewTransform& view,
+bool PointerInput::translatePointer(UINT msg, WPARAM wp, LPARAM, const ScreenToSketch& toSketch,
                                     std::vector<PenEvent>& out, int& samples) {
     samples = 0;
     switch (msg) {
@@ -117,19 +117,19 @@ bool PointerInput::translatePointer(UINT msg, WPARAM wp, LPARAM, const ViewTrans
         switch (msg) {
             case WM_POINTERDOWN:
                 // Windows captures the pointer to this window until it lifts.
-                out.push_back(fromPen(info, PenAction::Down, view));
+                out.push_back(fromPen(info, PenAction::Down, toSketch));
                 samples = 1;
                 break;
             case WM_POINTERUP:
-                out.push_back(fromPen(info, PenAction::Up, view));
+                out.push_back(fromPen(info, PenAction::Up, toSketch));
                 samples = 1;
                 break;
             case WM_POINTERENTER:
-                out.push_back(fromPen(info, PenAction::HoverEnter, view));
+                out.push_back(fromPen(info, PenAction::HoverEnter, toSketch));
                 samples = 1;
                 break;
             case WM_POINTERLEAVE:
-                out.push_back(fromPen(info, PenAction::HoverLeave, view));
+                out.push_back(fromPen(info, PenAction::HoverLeave, toSketch));
                 samples = 1;
                 break;
             case WM_POINTERUPDATE: {
@@ -142,7 +142,7 @@ bool PointerInput::translatePointer(UINT msg, WPARAM wp, LPARAM, const ViewTrans
                 }
                 for (UINT32 i = count; i-- > 0;) {
                     const bool contact = (hist[i].pointerInfo.pointerFlags & POINTER_FLAG_INCONTACT) != 0;
-                    out.push_back(fromPen(hist[i], contact ? PenAction::Move : PenAction::Hover, view));
+                    out.push_back(fromPen(hist[i], contact ? PenAction::Move : PenAction::Hover, toSketch));
                 }
                 samples = static_cast<int>(count);
                 break;
@@ -155,10 +155,10 @@ bool PointerInput::translatePointer(UINT msg, WPARAM wp, LPARAM, const ViewTrans
     POINTER_INFO info{};
     if (!GetPointerInfo(id, &info)) return false;
     switch (msg) {
-        case WM_POINTERDOWN: out.push_back(fromTouch(info, PenAction::Down, view)); break;
-        case WM_POINTERUP: out.push_back(fromTouch(info, PenAction::Up, view)); break;
-        case WM_POINTERENTER: out.push_back(fromTouch(info, PenAction::HoverEnter, view)); break;
-        case WM_POINTERLEAVE: out.push_back(fromTouch(info, PenAction::HoverLeave, view)); break;
+        case WM_POINTERDOWN: out.push_back(fromTouch(info, PenAction::Down, toSketch)); break;
+        case WM_POINTERUP: out.push_back(fromTouch(info, PenAction::Up, toSketch)); break;
+        case WM_POINTERENTER: out.push_back(fromTouch(info, PenAction::HoverEnter, toSketch)); break;
+        case WM_POINTERLEAVE: out.push_back(fromTouch(info, PenAction::HoverLeave, toSketch)); break;
         case WM_POINTERUPDATE: {
             UINT32 count = info.historyCount ? info.historyCount : 1;
             std::vector<POINTER_INFO> hist(count);
@@ -168,7 +168,7 @@ bool PointerInput::translatePointer(UINT msg, WPARAM wp, LPARAM, const ViewTrans
             }
             for (UINT32 i = count; i-- > 0;) {
                 const bool contact = (hist[i].pointerFlags & POINTER_FLAG_INCONTACT) != 0;
-                out.push_back(fromTouch(hist[i], contact ? PenAction::Move : PenAction::Hover, view));
+                out.push_back(fromTouch(hist[i], contact ? PenAction::Move : PenAction::Hover, toSketch));
             }
             break;
         }
@@ -177,7 +177,7 @@ bool PointerInput::translatePointer(UINT msg, WPARAM wp, LPARAM, const ViewTrans
     return true;
 }
 
-bool PointerInput::translateMouse(UINT msg, WPARAM wp, LPARAM lp, const ViewTransform& view,
+bool PointerInput::translateMouse(UINT msg, WPARAM wp, LPARAM lp, const ScreenToSketch& toSketch,
                                   std::vector<PenEvent>& out) {
     PenAction action;
     switch (msg) {
@@ -200,7 +200,7 @@ bool PointerInput::translateMouse(UINT msg, WPARAM wp, LPARAM lp, const ViewTran
     e.action = action;
     e.kind = PointerKind::Mouse;
     e.pointerId = 0;
-    e.pos = view.toDocument({static_cast<double>(GET_X_LPARAM(lp)), static_cast<double>(GET_Y_LPARAM(lp))});
+    e.pos = toSketch({static_cast<double>(GET_X_LPARAM(lp)), static_cast<double>(GET_Y_LPARAM(lp))});
     e.timeMs = nowMs();
     e.pressure = 0.5;
     e.hasPressure = false;

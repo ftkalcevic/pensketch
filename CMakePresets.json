@@ -3,26 +3,78 @@
   "configurePresets": [
     {
       "name": "vs2022-x64",
-      "displayName": "Visual Studio 2022, x64",
+      "displayName": "Visual Studio 2022, x64, without OpenCASCADE (simple kernel: extrudes only)",
       "generator": "Visual Studio 17 2022",
       "architecture": "x64",
       "binaryDir": "${sourceDir}/build/vs2022-x64"
+    },
+    {
+      "name": "vs2022-x64-occt",
+      "displayName": "Visual Studio 2022, x64, with OpenCASCADE (the normal build)",
+      "description": "OpenCASCADE through vcpkg (VCPKG_ROOT, or Visual Studio 2022's own vcpkg). The first configure builds OCCT (about 30 minutes).",
+      "inherits": "vs2022-x64",
+      "binaryDir": "${sourceDir}/build/vs2022-x64-occt",
+      "cacheVariables": {
+        "PENSKETCH_WITH_OCCT": "ON",
+        "VCPKG_MANIFEST_FEATURES": "occt",
+        "VCPKG_TARGET_TRIPLET": "x64-windows",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/vcpkg_installed"
+      }
     },
     {
       "name": "linux",
       "displayName": "Linux (core and tests only)",
       "generator": "Unix Makefiles",
       "binaryDir": "${sourceDir}/build/linux",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
     }
   ],
   "buildPresets": [
-    { "name": "vs2022-x64-debug", "configurePreset": "vs2022-x64", "configuration": "Debug" },
-    { "name": "vs2022-x64-release", "configurePreset": "vs2022-x64", "configuration": "Release" },
-    { "name": "linux", "configurePreset": "linux" }
+    {
+      "name": "vs2022-x64-debug",
+      "configurePreset": "vs2022-x64",
+      "configuration": "Debug"
+    },
+    {
+      "name": "vs2022-x64-release",
+      "configurePreset": "vs2022-x64",
+      "configuration": "Release"
+    },
+    {
+      "name": "vs2022-x64-occt-debug",
+      "configurePreset": "vs2022-x64-occt",
+      "configuration": "Debug"
+    },
+    {
+      "name": "linux",
+      "configurePreset": "linux"
+    }
   ],
   "testPresets": [
-    { "name": "vs2022-x64-debug", "configurePreset": "vs2022-x64", "configuration": "Debug", "output": { "outputOnFailure": true } },
-    { "name": "linux", "configurePreset": "linux", "output": { "outputOnFailure": true } }
+    {
+      "name": "vs2022-x64-debug",
+      "configurePreset": "vs2022-x64",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "vs2022-x64-occt-debug",
+      "configurePreset": "vs2022-x64-occt",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux",
+      "configurePreset": "linux",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
   ]
 }

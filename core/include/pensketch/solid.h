@@ -66,6 +66,10 @@ struct SolidStyle {
 // (enough for separate convex pieces; a depth buffer comes when needed).
 // Returns the number of facets drawn.
 int drawSolids(Canvas& canvas, const std::vector<Solid>& solids, const Camera3D& cam, const SolidStyle& style = {});
+// Draws a triangle mesh (positions, per-vertex normals, triangles) with
+// flat shading, far triangles first: the part when Direct3D isn't there.
+int drawMesh(Canvas& canvas, const std::vector<Vec3>& positions, const std::vector<Vec3>& normals,
+             const std::vector<std::uint32_t>& indices, const Camera3D& cam, const SolidStyle& style = {});
 // A grid on the XY plane (z = 0) around the origin, every `stepMm`, and the
 // X / Y axes in red / green.
 void drawGround(Canvas& canvas, const Camera3D& cam, double halfSizeMm, double stepMm, const SolidStyle& style = {});

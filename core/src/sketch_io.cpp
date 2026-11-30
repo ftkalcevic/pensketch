@@ -76,10 +76,92 @@ PrimitiveId idFrom(const json::Value& obj, const char* key) {
     return static_cast<PrimitiveId>(d);
 }
 
+json::Value v3ToJson(Vec3 v, double step = 1e-4) {
+    return json::Array{roundTo(v.x, step), roundTo(v.y, step), roundTo(v.z, step)};
+}
+
+Vec3 v3FromJson(const json::Value& v, const char* what) {
+    if (!v.isArray() || v.asArray().size() != 3) bad(std::string(what) + " is not [x, y, z]");
+    const auto& a = v.asArray();
+    return Vec3{number(a[0], what), number(a[1], what), number(a[2], what)};
+}
+
+json::Value solidsToJson(const std::vector<Solid>& list) {
+    json::Array solids;
+    for (const Solid& s : list) {
+        json::Value js;
+        js.set("id", static_cast<unsigned long long>(s.id));
+        if (s.kind == SolidKind::Cylinder) {
+            js.set("type", "cylinder");
+            js.set("base", v3ToJson(s.base));
+            js.set("axis", v3ToJson(s.axis, 1e-9));
+            js.set("radius", roundTo(s.radius, 1e-4));
+            js.set("height", roundTo(s.height, 1e-4));
+        } else {
+            js.set("type", "polyhedron");
+            json::Array vs;
+            for (const Vec3& v : s.vertices) vs.push_back(v3ToJson(v));
+            js.set("vertices", std::move(vs));
+            json::Array fs;
+            for (const auto& f : s.faces) {
+                json::Array jf;
+                for (int i : f) jf.push_back(static_cast<double>(i));
+                fs.push_back(std::move(jf));
+            }
+            js.set("faces", std::move(fs));
+        }
+        solids.push_back(std::move(js));
+    }
+    return solids;
+}
+
+std::vector<Solid> solidsFromJson(const json::Value& sv) {
+    if (!sv.isArray()) bad("\"solids\" is not an array");
+    std::vector<Solid> solids;
+    for (const auto& js : sv.asArray()) {
+        if (!js.isObject()) bad("a solid is not an object");
+        Solid s;
+        s.id = idFrom(js, "id");
+        const json::Value& type = require(js, "type");
+        if (!type.isString()) bad("a solid type is not a string");
+        if (type.asString() == "cylinder") {
+            s.kind = SolidKind::Cylinder;
+            s.base = v3FromJson(require(js, "base"), "a cylinder base");
+            s.axis = normalized(v3FromJson(require(js, "axis"), "a cylinder axis"));
+            s.radius = number(require(js, "radius"), "a cylinder radius");
+            s.height = number(require(js, "height"), "a cylinder height");
+            if (!(s.radius > 0) || !(s.height > 0) || length(s.axis) < 0.5) bad("a cylinder has no size");
+        } else if (type.asString() == "polyhedron") {
+            s.kind = SolidKind::Polyhedron;
+            const json::Value& vs = require(js, "vertices");
+            if (!vs.isArray()) bad("solid vertices are not an array");
+            for (const auto& v : vs.asArray()) s.vertices.push_back(v3FromJson(v, "a solid vertex"));
+            const json::Value& fs = require(js, "faces");
+            if (!fs.isArray()) bad("solid faces are not an array");
+            for (const auto& f : fs.asArray()) {
+                if (!f.isArray()) bad("a solid face is not an array");
+                std::vector<int> face;
+                for (const auto& i : f.asArray()) {
+                    const double d = number(i, "a face vertex index");
+                    if (d < 0 || d >= static_cast<double>(s.vertices.size()) || d != std::floor(d))
+                        bad("a face refers to a vertex that isn't there");
+                    face.push_back(static_cast<int>(d));
+                }
+                if (face.size() < 3) bad("a solid face has fewer than 3 corners");
+                s.faces.push_back(std::move(face));
+            }
+        } else {
+            continue;  // a kind of solid this version doesn't know: skipped
+        }
+        solids.push_back(std::move(s));
+    }
+    return solids;
+}
+
 json::Value documentToJson(const Document& doc) {
     json::Value root;
     root.set("format", kSketchFormatName);
-    root.set("version", kSketchFormatVersion);
+    root.set("version", kSingleSketchFormatVersion);
     json::Value units;
     units.set("length", "mm");
     units.set("time", "ms");
@@ -211,35 +293,7 @@ json::Value documentToJson(const Document& doc) {
     root.set("texts", std::move(texts));
 
     // Version 7: 3D solids (only written when there are some).
-    if (!doc.solids().empty()) {
-        auto v3 = [](Vec3 v) { return json::Array{roundTo(v.x, 1e-4), roundTo(v.y, 1e-4), roundTo(v.z, 1e-4)}; };
-        json::Array solids;
-        for (const Solid& s : doc.solids()) {
-            json::Value js;
-            js.set("id", static_cast<unsigned long long>(s.id));
-            if (s.kind == SolidKind::Cylinder) {
-                js.set("type", "cylinder");
-                js.set("base", v3(s.base));
-                js.set("axis", json::Array{roundTo(s.axis.x, 1e-9), roundTo(s.axis.y, 1e-9), roundTo(s.axis.z, 1e-9)});
-                js.set("radius", roundTo(s.radius, 1e-4));
-                js.set("height", roundTo(s.height, 1e-4));
-            } else {
-                js.set("type", "polyhedron");
-                json::Array vs;
-                for (const Vec3& v : s.vertices) vs.push_back(v3(v));
-                js.set("vertices", std::move(vs));
-                json::Array fs;
-                for (const auto& f : s.faces) {
-                    json::Array jf;
-                    for (int i : f) jf.push_back(static_cast<double>(i));
-                    fs.push_back(std::move(jf));
-                }
-                js.set("faces", std::move(fs));
-            }
-            solids.push_back(std::move(js));
-        }
-        root.set("solids", std::move(solids));
-    }
+    if (!doc.solids().empty()) root.set("solids", solidsToJson(doc.solids()));
     return root;
 }
 
@@ -248,7 +302,7 @@ Document documentFromJson(const json::Value& root) {
     const json::Value& fmt = require(root, "format");
     if (!fmt.isString() || fmt.asString() != kSketchFormatName) bad("\"format\" is not \"pensketch\"");
     const double version = number(require(root, "version"), "\"version\"");
-    if (version < 1 || version > kSketchFormatVersion)
+    if (version < 1 || version > kSingleSketchFormatVersion)
         bad("version " + std::to_string(static_cast<int>(version)) + " is not supported");
 
     // Map the file's point field order onto ours, so files may reorder or add fields.
@@ -444,53 +498,7 @@ Document documentFromJson(const json::Value& root) {
     doc.setTexts(std::move(texts));
 
     // Version 7: 3D solids (optional).
-    if (const json::Value* sv = root.find("solids")) {
-        if (!sv->isArray()) bad("\"solids\" is not an array");
-        auto v3 = [](const json::Value& v, const char* what) {
-            if (!v.isArray() || v.asArray().size() != 3) bad(std::string(what) + " is not [x, y, z]");
-            const auto& a = v.asArray();
-            return Vec3{number(a[0], what), number(a[1], what), number(a[2], what)};
-        };
-        std::vector<Solid> solids;
-        for (const auto& js : sv->asArray()) {
-            if (!js.isObject()) bad("a solid is not an object");
-            Solid s;
-            s.id = idFrom(js, "id");
-            const json::Value& type = require(js, "type");
-            if (!type.isString()) bad("a solid type is not a string");
-            if (type.asString() == "cylinder") {
-                s.kind = SolidKind::Cylinder;
-                s.base = v3(require(js, "base"), "a cylinder base");
-                s.axis = normalized(v3(require(js, "axis"), "a cylinder axis"));
-                s.radius = number(require(js, "radius"), "a cylinder radius");
-                s.height = number(require(js, "height"), "a cylinder height");
-                if (!(s.radius > 0) || !(s.height > 0) || length(s.axis) < 0.5) bad("a cylinder has no size");
-            } else if (type.asString() == "polyhedron") {
-                s.kind = SolidKind::Polyhedron;
-                const json::Value& vs = require(js, "vertices");
-                if (!vs.isArray()) bad("solid vertices are not an array");
-                for (const auto& v : vs.asArray()) s.vertices.push_back(v3(v, "a solid vertex"));
-                const json::Value& fs = require(js, "faces");
-                if (!fs.isArray()) bad("solid faces are not an array");
-                for (const auto& f : fs.asArray()) {
-                    if (!f.isArray()) bad("a solid face is not an array");
-                    std::vector<int> face;
-                    for (const auto& i : f.asArray()) {
-                        const double d = number(i, "a face vertex index");
-                        if (d < 0 || d >= static_cast<double>(s.vertices.size()) || d != std::floor(d))
-                            bad("a face refers to a vertex that isn't there");
-                        face.push_back(static_cast<int>(d));
-                    }
-                    if (face.size() < 3) bad("a solid face has fewer than 3 corners");
-                    s.faces.push_back(std::move(face));
-                }
-            } else {
-                continue;  // a kind of solid this version doesn't know: skipped
-            }
-            solids.push_back(std::move(s));
-        }
-        doc.setSolids(std::move(solids));
-    }
+    if (const json::Value* sv = root.find("solids")) doc.setSolids(solidsFromJson(*sv));
     return doc;
 }
 
@@ -535,6 +543,274 @@ Document loadFromFile(const std::filesystem::path& path) {
     if (!in) throw std::runtime_error("Cannot open " + path.string());
     std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     return loadFromString(text);
+}
+
+// ---- The whole design (version 8) ----
+
+namespace {
+
+json::Value faceTagToJson(const FaceTag& t) {
+    json::Value j;
+    j.set("feature", static_cast<unsigned long long>(t.feature));
+    j.set("role", faceRoleName(t.role));
+    if (t.role == FaceRole::Side) j.set("primitive", static_cast<unsigned long long>(t.primitive));
+    if (t.index) j.set("index", t.index);
+    return j;
+}
+
+FaceTag faceTagFromJson(const json::Value& j) {
+    if (!j.isObject()) bad("a face reference is not an object");
+    FaceTag t;
+    t.feature = idFrom(j, "feature");
+    const json::Value& role = require(j, "role");
+    if (!role.isString()) bad("a face role is not a string");
+    if (role.asString() == "startCap") t.role = FaceRole::StartCap;
+    else if (role.asString() == "endCap") t.role = FaceRole::EndCap;
+    else if (role.asString() == "side") t.role = FaceRole::Side;
+    else bad("unknown face role \"" + role.asString() + "\"");
+    t.primitive = idFrom(j, "primitive");
+    if (const json::Value* i = j.find("index")) t.index = static_cast<int>(number(*i, "a face index"));
+    return t;
+}
+
+json::Value planeToJson(const Plane& p) {
+    json::Value jp;
+    jp.set("id", static_cast<unsigned long long>(p.id));
+    jp.set("name", p.name);
+    jp.set("origin", v3ToJson(p.origin));
+    jp.set("normal", v3ToJson(p.normal, 1e-9));
+    jp.set("xAxis", v3ToJson(p.xAxis, 1e-9));
+    if (p.attached) jp.set("face", faceTagToJson(p.face));  // version 9
+    return jp;
+}
+
+json::Value featureToJson(const Feature& f) {
+    json::Value j;
+    j.set("id", static_cast<unsigned long long>(f.id));
+    j.set("type", featureKindName(f.kind));
+    j.set("name", f.name);
+    j.set("sketch", static_cast<unsigned long long>(f.sketch));
+    json::Array regions;
+    for (Vec2 p : f.regions) regions.push_back(vecToJson(p));
+    j.set("regions", std::move(regions));
+    j.set("depthType", depthTypeName(f.depthType));
+    j.set("depth", roundTo(f.depth, 1e-6));
+    if (f.flipped) j.set("flipped", true);
+    return j;
+}
+
+Feature featureFromJson(const json::Value& j) {
+    if (!j.isObject()) bad("a feature is not an object");
+    Feature f;
+    f.id = idFrom(j, "id");
+    const json::Value& type = require(j, "type");
+    if (!type.isString()) bad("a feature type is not a string");
+    if (type.asString() == "extrude") f.kind = FeatureKind::Extrude;
+    else if (type.asString() == "cut") f.kind = FeatureKind::Cut;
+    else bad("unknown feature type \"" + type.asString() + "\"");
+    if (const json::Value* n = j.find("name"); n && n->isString()) f.name = n->asString();
+    f.sketch = idFrom(j, "sketch");
+    if (const json::Value* r = j.find("regions")) {
+        if (!r->isArray()) bad("feature regions are not an array");
+        for (const auto& p : r->asArray()) f.regions.push_back(vecFromJson(p, "a feature region point"));
+    }
+    if (const json::Value* dt = j.find("depthType")) {
+        if (!dt->isString()) bad("a depth type is not a string");
+        if (dt->asString() == "blind") f.depthType = DepthType::Blind;
+        else if (dt->asString() == "symmetric") f.depthType = DepthType::Symmetric;
+        else if (dt->asString() == "throughAll") f.depthType = DepthType::ThroughAll;
+        else bad("unknown depth type \"" + dt->asString() + "\"");
+    }
+    f.depth = number(require(j, "depth"), "a feature depth");
+    if (const json::Value* fl = j.find("flipped")) f.flipped = fl->isBool() && fl->asBool();
+    return f;
+}
+
+Plane planeFromJson(const json::Value& jp) {
+    if (!jp.isObject()) bad("a plane is not an object");
+    const PlaneId id = idFrom(jp, "id");
+    std::string name;
+    if (const json::Value* n = jp.find("name"); n && n->isString()) name = n->asString();
+    const Vec3 normal = v3FromJson(require(jp, "normal"), "a plane normal");
+    if (length(normal) < 0.5) bad("a plane normal has no length");
+    Plane p = Plane::make(id, name, v3FromJson(require(jp, "origin"), "a plane origin"), normal,
+                          v3FromJson(require(jp, "xAxis"), "a plane x axis"));
+    if (const json::Value* f = jp.find("face")) {
+        p.attached = true;
+        p.face = faceTagFromJson(*f);
+    }
+    return p;
+}
+
+json::Value cameraToJson(const Camera3D& c) {
+    json::Value jc;
+    jc.set("target", v3ToJson(c.target));
+    jc.set("yaw", roundTo(c.yaw * 180.0 / kPi, 1e-6));
+    jc.set("pitch", roundTo(c.pitch * 180.0 / kPi, 1e-6));
+    jc.set("scale", roundTo(c.scale, 1e-6));
+    jc.set("distance", roundTo(c.distance, 1e-4));
+    jc.set("perspective", c.perspective);
+    return jc;
+}
+
+void cameraFromJson(const json::Value& jc, Camera3D& c) {
+    if (!jc.isObject()) bad("\"camera\" is not an object");
+    if (const json::Value* v = jc.find("target")) c.target = v3FromJson(*v, "the camera target");
+    if (const json::Value* v = jc.find("yaw")) c.yaw = number(*v, "the camera yaw") * kPi / 180.0;
+    if (const json::Value* v = jc.find("pitch")) c.pitch = number(*v, "the camera pitch") * kPi / 180.0;
+    if (const json::Value* v = jc.find("scale")) c.scale = number(*v, "the camera scale");
+    if (const json::Value* v = jc.find("distance")) c.distance = number(*v, "the camera distance");
+    if (const json::Value* v = jc.find("perspective")) c.perspective = v->isBool() && v->asBool();
+    if (!(c.scale > 0)) bad("the camera scale is not positive");
+    if (!(c.distance > 0)) c.syncScaleAndDistance(true);
+}
+
+void writeFileAtomically(const std::string& text, const std::filesystem::path& path) {
+    std::filesystem::path tmp = path;
+    tmp += ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) throw std::runtime_error("Cannot write " + tmp.string());
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        out.close();
+        if (!out) throw std::runtime_error("Cannot write " + tmp.string());
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) {
+        std::filesystem::remove(tmp, ec);
+        throw std::runtime_error("Cannot replace " + path.string());
+    }
+}
+
+}  // namespace
+
+json::Value designToJson(const Design& design) {
+    json::Value root;
+    root.set("format", kSketchFormatName);
+    root.set("version", kSketchFormatVersion);
+    json::Value units;
+    units.set("length", "mm");
+    units.set("time", "ms");
+    units.set("angle", "deg");
+    root.set("units", units);
+    json::Array planes;
+    for (const Plane& p : design.planes()) planes.push_back(planeToJson(p));
+    root.set("planes", std::move(planes));
+    json::Array sketches;
+    for (const Sketch& s : design.sketches()) {
+        json::Value js;
+        js.set("id", static_cast<unsigned long long>(s.id));
+        js.set("name", s.name);
+        js.set("plane", static_cast<unsigned long long>(s.plane));
+        if (s.freeInk) js.set("freeInk", true);
+        js.set("content", documentToJson(s.content));
+        sketches.push_back(std::move(js));
+    }
+    root.set("sketches", std::move(sketches));
+    root.set("solids", solidsToJson(design.designContent().solids()));
+    json::Array features;
+    for (const Feature& f : design.features()) features.push_back(featureToJson(f));
+    root.set("features", std::move(features));
+    root.set("camera", cameraToJson(design.camera));
+    if (design.activeSketch) root.set("activeSketch", static_cast<unsigned long long>(design.activeSketch));
+    return root;
+}
+
+Design designFromJson(const json::Value& root) {
+    if (!root.isObject()) bad("the top level is not an object");
+    const json::Value& fmt = require(root, "format");
+    if (!fmt.isString() || fmt.asString() != kSketchFormatName) bad("\"format\" is not \"pensketch\"");
+    const double version = number(require(root, "version"), "\"version\"");
+    if (version < 1 || version > kSketchFormatVersion)
+        bad("version " + std::to_string(static_cast<int>(version)) + " is not supported");
+
+    Design design;
+    if (version < 8) {
+        // One sketch, as it was drawn on the page: on the XY plane (seen from
+        // the top: the page's x to the right, its y down the screen), with
+        // its solids.
+        Sketch s;
+        s.name = "Sketch 1";
+        s.plane = kPlaneXY;
+        s.content = documentFromJson(root);
+        design.addSketch(std::move(s));
+        return design;
+    }
+
+    if (const json::Value* pv = root.find("planes")) {
+        if (!pv->isArray()) bad("\"planes\" is not an array");
+        for (const auto& jp : pv->asArray()) {
+            Plane p = planeFromJson(jp);
+            if (p.isOrigin()) continue;  // the origin planes are fixed
+            if (p.id == 0 || design.findPlane(p.id)) bad("a plane id is missing or repeated");
+            design.addPlane(std::move(p));
+        }
+    }
+    const json::Value& sv = require(root, "sketches");
+    if (!sv.isArray()) bad("\"sketches\" is not an array");
+    for (const auto& js : sv.asArray()) {
+        if (!js.isObject()) bad("a sketch is not an object");
+        Sketch s;
+        s.id = idFrom(js, "id");
+        if (const json::Value* n = js.find("name"); n && n->isString()) s.name = n->asString();
+        s.plane = js.find("plane") ? idFrom(js, "plane") : kPlaneXY;
+        if (!design.findPlane(s.plane)) bad("a sketch is on a plane that isn't there");
+        if (const json::Value* f = js.find("freeInk")) s.freeInk = f->isBool() && f->asBool();
+        s.content = documentFromJson(require(js, "content"));
+        design.addSketch(std::move(s));
+    }
+    if (const json::Value* solids = root.find("solids")) design.designContent().setSolids(solidsFromJson(*solids));
+    if (const json::Value* fv = root.find("features")) {  // version 9 (always empty in version 8)
+        if (!fv->isArray()) bad("\"features\" is not an array");
+        std::vector<Feature> features;
+        for (const auto& jf : fv->asArray()) {
+            Feature f = featureFromJson(jf);
+            if (f.id == 0) f.id = features.empty() ? 1 : features.back().id + 1;
+            for (const auto& g : features)
+                if (g.id == f.id) bad("a feature id is repeated");
+            if (!design.findSketch(f.sketch)) bad("a feature uses a sketch that isn't there");
+            features.push_back(std::move(f));
+        }
+        design.setFeatures(std::move(features));
+    }
+    if (const json::Value* cv = root.find("camera")) {
+        cameraFromJson(*cv, design.camera);
+        design.cameraSaved = true;
+    }
+    if (root.find("activeSketch")) {
+        const SketchId a = idFrom(root, "activeSketch");
+        if (design.findSketch(a)) design.activeSketch = a;
+    }
+    return design;
+}
+
+std::string saveDesignToString(const Design& design) {
+    json::WriteOptions opts;
+    opts.indent = 1;
+    opts.precision = 10;
+    return json::write(designToJson(design), opts) + "\n";
+}
+
+Design loadDesignFromString(const std::string& text) {
+    json::Value v;
+    try {
+        v = json::parse(text);
+    } catch (const json::Error& e) {
+        throw SketchFormatError(std::string("Not valid JSON: ") + e.what());
+    }
+    return designFromJson(v);
+}
+
+void saveDesignToFile(const Design& design, const std::filesystem::path& path) {
+    writeFileAtomically(saveDesignToString(design), path);
+}
+
+Design loadDesignFromFile(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error("Cannot open " + path.string());
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return loadDesignFromString(text);
 }
 
 }  // namespace pensketch

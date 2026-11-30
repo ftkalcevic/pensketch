@@ -33,11 +33,18 @@
   test_mirror.cpp
   test_3d.cpp
   test_sketch3d.cpp
+  test_workspace.cpp
+  test_features.cpp
 )
-target_link_libraries(pensketch_tests PRIVATE pensketch_core)
+target_link_libraries(pensketch_tests PRIVATE pensketch_core pensketch_kernel)
 target_compile_definitions(pensketch_tests PRIVATE PENSKETCH_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
                                                    PENSKETCH_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME pensketch_tests COMMAND pensketch_tests)
+if(PENSKETCH_OCCT_FOUND)
+  add_custom_command(TARGET pensketch_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:pensketch_tests> $<TARGET_FILE_DIR:pensketch_tests>
+    COMMAND_EXPAND_LISTS)
+endif()
 
 add_executable(pensketch_fitdump fitdump.cpp)
 target_link_libraries(pensketch_fitdump PRIVATE pensketch_core)

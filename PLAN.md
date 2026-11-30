@@ -222,6 +222,143 @@ What this changes for milestone 2:
   view, pen with the barrel button moves it, two fingers move and pinch to
   zoom, mouse left drag turns, right drag moves, wheel zooms.
 
+### 6. The 3D-first workspace (Frank, Nov 2026)
+
+The separate page (Sketch) and 3D views and the F3 / F4 toggle are gone. The
+main view is one 3D workspace, and every 2D sketch lives on a plane. Frank
+chose OpenCASCADE (OCCT) as the geometry kernel for 3D features.
+
+1. **Milestone 1: done** (as built below): the workspace, planes, sketches
+   on planes, sketch mode, picking, the model tree, file format 8, and the
+   OCCT dependency set up (not used yet).
+2. **Milestone 2: done** (as built below): Extrude and Cut through OCCT
+   behind `core/include/pensketch/kernel.h`, file format 9, Direct3D 11
+   drawing with a depth buffer, sketching on faces of the part.
+3. Milestone 3: more features (revolve, fillet, holes), references to faces
+   and edges beyond the basic face-plane, and the Alibre bridge.
+
+### 3D-first workspace, milestone 1 as built
+
+- Core (portable, unit tested in `tests/test_workspace.cpp`, 17 tests):
+  - `plane`: origin, normal, X axis (Y = normal x X); plane mm and sketch mm
+    (y down, the page's frame: world = origin + x X - y Y) to world and
+    back; ray-plane; the origin planes XY (id 1, normal +Z), XZ (2, normal
+    -Y), YZ (3, normal +X); `screenToSketch` (the ray cast onto the plane);
+    `lookingAt` (the camera straight at a plane, X right; exact for level X
+    axes and vertical normals, which is every plane the app makes).
+  - `design`: the planes, the sketches in order (`std::list`, so the ink
+    controllers' references stay good), each a plane id plus the existing
+    2D `Document` unchanged; the design's own solids (Test solid); the
+    camera; the active sketch; an empty `Feature` list for milestone 2;
+    bounds and the planes' display size; `sketchGeometryInWorld` (geometry
+    and unfitted ink as world polylines, for the platform layer and picking).
+    Solids 3D clean up reads stay in their sketch's Document with their
+    strokes (one undo history), and `allSolids()` gathers them.
+  - `picking`: the pick ray; ray against polyhedron faces and cylinders
+    (ends planar, side not); `facePlane` (a face as a plane, X level);
+    `pickAt`: sketch geometry within a few pixels first, then the nearest
+    planar face (a round side hides what's behind), then the origin
+    planes' display squares.
+  - `plane_canvas`: a Canvas adapter that draws the 2D renderer's output on
+    its plane through the camera (flat pixels -> sketch mm -> world ->
+    screen; marks keep their pixel size), with fading for other sketches;
+    `sketchView` gives the ViewTransform that makes flat pixels the screen
+    when looking straight at the plane, so the 2D tools' tolerances, the
+    floating bar, the text box and the number pad work unchanged.
+  - `model_tree`: the panel's rows (origin planes, sketches), layout in
+    finger-sized rows, hit testing, hover, collapse, drawing via Canvas.
+  - `camera3d`: `blendCameras` and `easeInOut` for the camera moves.
+  - `sketch_io`: file format 8 (planes, sketches with a version 7 `content`
+    each, solids, an empty features list, camera, active sketch); files of
+    version 7 and older load as "Sketch 1" on XY with their solids.
+  - `kernel.h`: an empty `GeometryKernel` interface and `makeGeometryKernel()`.
+- `kernel/` (platform-free): `kernel_occt.cpp` (reports the OCCT version)
+  when `PENSKETCH_WITH_OCCT` finds OCCT, else `kernel_none.cpp`. The app
+  builds either way; Help > About names the kernel. vcpkg manifest
+  (`vcpkg.json`, feature `occt`) and the `vs2022-x64-occt` preset;
+  `-DOpenCASCADE_DIR` works for an installed OCCT too.
+- Windows: one InkController and undo history per sketch; `ink()` is the
+  sketch being edited, or outside sketch mode the current free ink sketch.
+  Pointer input takes a screen-to-sketch function (the ray cast). The
+  window opens in Iso; origin planes drawn as translucent labelled squares
+  with the origin's axes; hover and tap highlight planes, flat faces and
+  sketches; the model tree on the left (8 mm rows, 46 mm wide, folds to its
+  header). Sketch (ribbon) on a plane or face enters sketch mode: the camera
+  eases (380 ms) to look straight at the plane, a grid is drawn, the ribbon
+  shows the 2D groups and Finish sketch; Esc with nothing pending finishes.
+  An empty sketch you leave goes away. Touch: sketch mode pans and zooms,
+  outside it one finger orbits and two pan and zoom; a tap picks. The pen
+  outside sketch mode: a tap picks, a stroke is free ink on the screen plane
+  (a new "Free ink" sketch when the view has turned), the barrel button
+  orbits. Other sketches dimmed while one is edited. The D2D cache holds the
+  scene and is redrawn when content or the camera changes.
+- Not yet: Direct3D (sketches draw over solids, painter's order); 3D clean up
+  still places solids by the drawing's position on its plane, not where it
+  was drawn in 3D; no deleting or renaming sketches or planes in the tree;
+  undo for adding sketches (they are kept, an empty one is removed on
+  finish).
+
+### 3D-first workspace, milestone 2 as built: Extrude and Cut
+
+- Core (portable, `tests/test_features.cpp`, 10 tests; the OpenCASCADE ones
+  run in the OCCT build):
+  - `profile`: closed loops from a sketch's geometry (not construction) as
+    the bounded faces of the planar graph the pieces make (walked turning
+    clockwise at each node; dangling pieces pruned); pieces split where
+    another's end lands on them and where lines cross; circles split into
+    arcs where two or more ends land on them; regions = a loop minus the
+    loops directly inside it (holes); a point inside each region; ear-clipping
+    triangulation with holes bridged in (for the simple kernel).
+  - `feature`: Extrude and Cut; the sketch, a point inside each region used
+    (found again on every rebuild, so the feature follows sketch edits),
+    depth type (blind, symmetric, through all), depth, flipped. Face tags:
+    feature + role (start cap, end cap, side from sketch piece N) + index.
+  - `kernel.h`: the interface (reset, apply a feature, faces, mesh with
+    triangles, normals, face per triangle, edge polylines and volume).
+    `simple_kernel`: plain extrusions as separate pieces, cuts refused.
+  - `regenerate`: features in order through the kernel; failures flagged
+    and skipped; planes attached to faces follow them as the part is built
+    (before each feature whose sketch is on one), reported as moved planes;
+    an optional preview feature replaces its stored one (or is appended).
+  - `design_history`: undo and redo of feature add, edit and delete (and the
+    design's own solids) as before/after snapshots.
+  - `picking`: the part's faces (ray against triangles) as BodyFace picks
+    with their tags; sketch geometry hidden behind a surface no longer wins
+    over the face in front of it.
+  - File format 9: `features`, and `planes[].face` for planes on faces.
+- `kernel/kernel_occt.cpp`: wires from lines, arcs (GC_MakeArcOfCircle),
+  circles and B-splines (clamped or periodic, as `spline.h`); faces with
+  holes (ShapeFix_Face fixes orientation); BRepPrimAPI_MakePrism; first and
+  last shapes are the caps, Generated(edge) the sides (each profile edge
+  matched back to its sketch piece by where its middle lies);
+  BRepAlgoAPI_Fuse / Cut with Modified / IsDeleted carrying the tags;
+  through all from the part's bounding box; BRepMesh tessellation with
+  surface normals from the UV nodes; edges by GCPnts_TangentialDeflection.
+  Tags are stable across depth edits (tested). The OCCT preset is the normal
+  build; CMake finds Visual Studio's own vcpkg when VCPKG_ROOT isn't set;
+  the OCCT DLLs are copied next to the exe and the tests (TARGET_RUNTIME_DLLS).
+- Windows: `d3d_scene` (Direct3D 11, flip-model swap chain, 4x MSAA
+  resolved into the back buffer, depth buffer, one small shader: lit or
+  flat, depth bias for edges and highlights, translucent planes). Direct2D
+  draws the overlay on the same swap chain (an ID2D1DeviceContext on the
+  back buffer); with no Direct3D the old Direct2D painter path is used (the
+  part drawn as depth-sorted triangles). Sketches are drawn on top, so
+  geometry on faces stays visible. The part is drawn see-through in sketch
+  mode. Extrude / Cut (Model group, and the Sketch mode group, which
+  finishes the sketch first): regions shaded, tap to choose; an orange arrow
+  to drag along the direction; a depth label that opens the number pad; a
+  floating bar (OK, Cancel, Depth, Flip, Symmetric or Through all); live
+  preview (the part is rebuilt with the edited feature). Features in the
+  tree (failed ones in red), double-tap to edit, Delete. Sketch on a flat
+  face of the part: the plane is attached to the face's tag.
+- Checked in the app: a plate from a rectangle on XY, a hole cut through
+  from a circle on its top face, a boss extruded from a circle on the top
+  face; the plate edited deeper by dragging the arrow (the hole and boss
+  follow the top face); undo.
+- Not yet: revolve and other features, picking edges, choosing which body a
+  feature joins (everything is one part), a feature's sketch on a face of a
+  later feature (rebuild order), deleting sketches with undo.
+
 ## Step 1 as built
 
 ### Layout

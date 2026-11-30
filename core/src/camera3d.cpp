@@ -118,4 +118,22 @@ void Camera3D::setView(StandardView v) {
     }
 }
 
+Camera3D blendCameras(const Camera3D& a, const Camera3D& b, double t) {
+    t = std::clamp(t, 0.0, 1.0);
+    Camera3D c = b;
+    c.target = lerp(a.target, b.target, t);
+    double dy = std::remainder(b.yaw - a.yaw, 2 * kPi);
+    c.yaw = a.yaw + dy * t;
+    c.pitch = a.pitch + (b.pitch - a.pitch) * t;
+    c.scale = a.scale * std::pow(b.scale / std::max(a.scale, 1e-12), t);
+    c.syncScaleAndDistance(true);
+    if (t >= 1.0) c = b;
+    return c;
+}
+
+double easeInOut(double t) {
+    t = std::clamp(t, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
 }  // namespace pensketch

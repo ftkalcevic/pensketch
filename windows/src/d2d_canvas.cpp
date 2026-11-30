@@ -19,7 +19,9 @@ D2DCanvas::~D2DCanvas() {
 
 bool D2DCanvas::init(HWND hwnd) {
     hwnd_ = hwnd;
-    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &factory_))) return false;
+    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1), nullptr,
+                                 reinterpret_cast<void**>(&factory_))))
+        return false;
     // Dashes 4 line widths long with gaps of 3, rounded ends.
     const float dashes[] = {4.f, 3.f};
     factory_->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
@@ -52,8 +54,44 @@ void D2DCanvas::setDpi(float dpi) {
                               13.0f * dpi / 96.f, L"", &textFormat_);
 }
 
+void D2DCanvas::attachSwapChain(IDXGIDevice* device, IDXGISwapChain1* swapChain) {
+    discardDeviceResources();
+    dxgiDevice_ = device;
+    swapChain_ = swapChain;
+}
+
+void D2DCanvas::releaseTarget() {
+    safeRelease(cacheBrush_);
+    safeRelease(cache_);
+    if (dc_) dc_->SetTarget(nullptr);
+    safeRelease(backBitmap_);
+    safeRelease(brush_);
+    target_ = nullptr;
+    cacheValid_ = false;
+}
+
 bool D2DCanvas::createDeviceResources() {
     if (target_) return true;
+    if (swapChain_) {
+        // Direct2D over Direct3D: a device context drawing on the back buffer.
+        if (!d2dDevice_ && FAILED(factory_->CreateDevice(dxgiDevice_, &d2dDevice_))) return false;
+        if (!dc_ && FAILED(d2dDevice_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &dc_))) return false;
+        IDXGISurface* surface = nullptr;
+        if (FAILED(swapChain_->GetBuffer(0, __uuidof(IDXGISurface), reinterpret_cast<void**>(&surface)))) return false;
+        const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                                                   D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+                                                   96.f, 96.f);
+        const HRESULT hr = dc_->CreateBitmapFromDxgiSurface(surface, &props, &backBitmap_);
+        surface->Release();
+        if (FAILED(hr)) return false;
+        dc_->SetTarget(backBitmap_);
+        dc_->SetDpi(96.f, 96.f);
+        dc_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        target_ = dc_;
+        if (FAILED(target_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), &brush_))) return false;
+        cacheValid_ = false;
+        return true;
+    }
     RECT rc;
     GetClientRect(hwnd_, &rc);
     const D2D1_SIZE_U size = D2D1::SizeU(static_cast<UINT32>(rc.right - rc.left),
@@ -65,8 +103,9 @@ bool D2DCanvas::createDeviceResources() {
                                                     D2D1::PixelFormat(), 96.f, 96.f);
     if (FAILED(factory_->CreateHwndRenderTarget(
             props, D2D1::HwndRenderTargetProperties(hwnd_, size, D2D1_PRESENT_OPTIONS_IMMEDIATELY),
-            &target_)))
+            &hwndTarget_)))
         return false;
+    target_ = hwndTarget_;
     if (FAILED(target_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), &brush_))) return false;
     cacheValid_ = false;
     return true;
@@ -76,14 +115,19 @@ void D2DCanvas::discardDeviceResources() {
     safeRelease(cacheBrush_);
     safeRelease(cache_);
     safeRelease(brush_);
-    safeRelease(target_);
+    if (dc_) dc_->SetTarget(nullptr);
+    safeRelease(backBitmap_);
+    safeRelease(dc_);
+    safeRelease(d2dDevice_);
+    safeRelease(hwndTarget_);
+    target_ = nullptr;
     current_ = nullptr;
     currentBrush_ = nullptr;
     cacheValid_ = false;
 }
 
 void D2DCanvas::resize(UINT width, UINT height) {
-    if (target_) target_->Resize(D2D1::SizeU(width, height));
+    if (hwndTarget_) hwndTarget_->Resize(D2D1::SizeU(width, height));
     safeRelease(cacheBrush_);
     safeRelease(cache_);
     cacheValid_ = false;
@@ -119,7 +163,7 @@ bool D2DCanvas::beginFrame(const Color& paper) {
     if (!createDeviceResources()) return false;
     target_->BeginDraw();
     target_->SetTransform(D2D1::Matrix3x2F::Identity());
-    target_->Clear(toD2D(paper));
+    if (!swapChain_) target_->Clear(toD2D(paper));  // on the swap chain, Direct3D has drawn the scene already
     if (cache_ && cacheValid_) {
         ID2D1Bitmap* bmp = nullptr;
         if (SUCCEEDED(cache_->GetBitmap(&bmp))) {

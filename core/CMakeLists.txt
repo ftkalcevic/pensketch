@@ -36,6 +36,15 @@ add_library(pensketch_core STATIC
   src/solid.cpp
   src/ellipse.cpp
   src/sketch3d.cpp
+  src/plane.cpp
+  src/design.cpp
+  src/picking.cpp
+  src/plane_canvas.cpp
+  src/model_tree.cpp
+  src/profile.cpp
+  src/regenerate.cpp
+  src/simple_kernel.cpp
+  src/design_history.cpp
 )
 target_include_directories(pensketch_core PUBLIC include)
 target_compile_features(pensketch_core PUBLIC cxx_std_17)

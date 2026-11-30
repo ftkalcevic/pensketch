@@ -44,7 +44,7 @@ TEST(Help, EveryRibbonButtonIsInTheGuide) {
     const std::string help = readFile(kSource + "/docs/help.html");
     CHECK(!src.empty());
     CHECK(!help.empty());
-    const auto labels = buttonLabels(functionBody(src, "std::vector<RibbonGroup> buildRibbonGroups()"));
+    const auto labels = buttonLabels(functionBody(src, "std::vector<RibbonGroup> buildRibbonGroups("));
     CHECK(labels.size() >= 25);  // sanity: the parse found the ribbon
     for (const auto& l : labels) {
         const bool found = help.find("data-button=\"" + l + "\"") != std::string::npos;
