@@ -161,6 +161,20 @@ public:
     const std::vector<PrimitiveId>& selectedPieces() const { return selectedPieces_; }
     bool canConvertToSpline() const;
     bool convertSelectedToSpline();
+
+    // ---- Ink straight to splines ----
+    // Fits the selected strokes (or, with nothing selected, every stroke not
+    // yet fitted) straight to splines, without lines and arcs first: one
+    // spline per stroke, or one across strokes that meet end to end; closed
+    // strokes give closed splines. Shown as a preview (pendingSplines) until
+    // acceptPendingSplines (Enter) adds them, one undo step, replacing any
+    // geometry those strokes had. Returns how many.
+    int inkToSplines();
+    const std::vector<Primitive>& pendingSplines() const { return pendingSplines_; }
+    int acceptPendingSplines();
+    // Clean up makes splines (inkToSplines) instead of lines and arcs.
+    bool inkAsSpline = false;
+    double splineJoinMm = 1.5;  // stroke ends this close are one spline
     int removeSelectedConstraints(); // all but its joins
     bool deleteConstraint(ConstraintId id);
 
@@ -335,6 +349,8 @@ public:
     };
     int cleanUp3D();
     const std::vector<Suggestion3D>& suggestions3d() const { return suggestions3d_; }
+    // For the app to place them in the scene (rest them on what is under them).
+    std::vector<Suggestion3D>& suggestions3dToEdit() { return suggestions3d_; }
     bool toggleSuggestion3DAt(Vec2 p);
     int accept3D();  // done by acceptSuggestions; returns solids added
     // True once after 3D suggestions were accepted (the app shows the 3D view).
@@ -343,7 +359,8 @@ public:
         accepted3d_ = false;
         return r;
     }
-    Interpret3DOptions interpret3d;
+    Interpret3DOptions interpret3d;  // the app sets .view for free ink drawn in a 3D view
+    std::string note3d;              // how the last 3D clean up read the drawing (empty: the usual way)
     // Suggests constraints for what changed: the selected piece(s), else the
     // pieces the last drag moved, else everything. Returns how many.
     int suggestNow();
@@ -454,6 +471,7 @@ private:
     std::optional<int> mirrorResult_;
     std::vector<PrimitiveId> lastChanged_;  // the pieces the last drag moved
     std::vector<Suggestion3D> suggestions3d_;
+    std::vector<Primitive> pendingSplines_;
     bool accepted3d_ = false;
     std::optional<ConstrainRequest> constrainRequest_;
     std::optional<DimensionResult> symmetricResult_;

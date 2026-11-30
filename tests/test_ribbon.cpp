@@ -194,3 +194,69 @@ TEST(Ribbon, AToggleShowsItsOtherState) {
     CHECK(cmd.has_value() && *cmd == 7);
     CHECK(r.setLabel(7, "Geometry") && r.setGlyph(7, "g"));  // and back
 }
+
+// ---- Tooltips ----
+
+namespace {
+Ribbon tipRibbon() {
+    Ribbon r({{"G", {{1, "One", "a", "Does the first thing", "Ctrl+1", ""},
+                     {2, "Two", "b", "Does the second thing", "", "pick something first"}}}});
+    r.layout(1000, 1.0);
+    return r;
+}
+}  // namespace
+
+TEST(Ribbon, TooltipAfterHoverAndGoesAway) {
+    Ribbon r = tipRibbon();
+    const Rect b0 = r.buttons()[0].box;
+    const Vec2 p{0.5 * (b0.minX + b0.maxX), 0.5 * (b0.minY + b0.maxY)};
+    r.hoverTip(p, 1000);
+    CHECK(r.tipPending());
+    CHECK(!r.tickTip(1300));
+    CHECK_EQ(r.tipButton(), -1);
+    CHECK(r.tickTip(1550));  // shown after 500 ms
+    CHECK_EQ(r.tipButton(), 0);
+    r.hoverTip(p, 1600);     // still on it: no change
+    CHECK_EQ(r.tipButton(), 0);
+    CHECK(r.tickTip(6600));  // gone after a few seconds
+    CHECK_EQ(r.tipButton(), -1);
+    // A tap puts it away.
+    r.hoverTip(p, 7000);
+    r.tickTip(7600);
+    CHECK_EQ(r.tipButton(), 0);
+    r.press(p);
+    CHECK_EQ(r.tipButton(), -1);
+    // Lines: name and key, then what it does; greyed out: why.
+    const auto on = r.tipLines(0, true);
+    CHECK_EQ(on.size(), std::size_t(2));
+    CHECK(on[0].find("Ctrl+1") != std::string::npos);
+    CHECK_EQ(on[1], std::string("Does the first thing"));
+    const auto off = r.tipLines(1, false);
+    CHECK(off[1].find("pick something first") != std::string::npos);
+}
+
+TEST(Ribbon, LongPressShowsTheTooltipWithoutPressing) {
+    Ribbon r = tipRibbon();
+    const Rect b1 = r.buttons()[1].box;
+    const Vec2 p{0.5 * (b1.minX + b1.maxX), 0.5 * (b1.minY + b1.maxY)};
+    auto all = [](int) { return RibbonButtonState{}; };
+    // A short press runs the button.
+    r.press(p);
+    r.pressTip(p, 0);
+    r.tickTip(300);
+    CHECK_EQ(r.tipButton(), -1);
+    CHECK(r.release(p, all).has_value());
+    // A long press shows the tooltip, and the release does nothing.
+    r.press(p);
+    r.pressTip(p, 1000);
+    CHECK(r.tickTip(1650));
+    CHECK_EQ(r.tipButton(), 1);
+    CHECK(r.tipFromPress());
+    CHECK(!r.release(p, all).has_value());
+    // Slid off before the time: no tooltip.
+    r.press(p);
+    r.pressTip(p, 2000);
+    r.cancelPress();
+    CHECK(!r.tickTip(2700));
+    CHECK_EQ(r.tipButton(), -1);
+}

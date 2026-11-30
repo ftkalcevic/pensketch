@@ -359,6 +359,98 @@ chose OpenCASCADE (OCCT) as the geometry kernel for 3D features.
   feature joins (everything is one part), a feature's sketch on a face of a
   later feature (rebuild order), deleting sketches with undo.
 
+### 3D sketches read against the view (Frank: "If I have rotated view, the lines of the ink sketch should be oriented with the view")
+
+- Core `sketch3d`: `ViewAxes` from the free ink's plane (the screen plane
+  when it was drawn): the world X, Y and Z as page directions and
+  foreshortening. With it, edges are labelled against those axes instead of
+  clustering (if at least 60% of the drawing follows them), corners are
+  where their edges' lines meet (least squares; corners joined within
+  3.5 mm), depths come from the view, sizes snap to 0.5 mm, cylinders take
+  the axis their sides follow, and bodies are placed on the ink's plane
+  where drawn. An axis pointing (nearly) at the viewer, or two axes in line
+  on the screen, falls back to the old reading, with a note why.
+  `restBody` slides a body along the line of sight until its lowest part
+  rests on what's under it. `featureFromBody`: a closed sketch (outline or
+  circle) on an origin plane when the body sits on one, else on a plane
+  square to the extrude, plus the depth.
+- Tests (`tests/test_view3d.cpp`, 5): boxes through six cameras (iso,
+  turned 30 / 60 / -30 degrees, high, perspective), an L block and an
+  upright cylinder through three, with hand wobble and overshoot: sizes
+  within 1 mm (perspective 2.5), on the true line of sight, resting where
+  the true one is; features from bodies; the edge-on note.
+- App: free ink's 3D clean up uses the view; Enter turns those bodies into
+  a sketch and an Extrude each (plane attached to a face of the part when
+  the body sits on one), one undo step, the ink faded as read. Axis guides
+  (Options, on by default): faint X / Y / Z lines through the pen as a stroke
+  starts on the 3D view.
+- Not yet: snapping the stroke itself to an axis while drawing, sloped
+  faces, holes and bosses drawn on a face, perspective read exactly.
+
+### 3D wireframe preview and 3D ink (Frank: "show the proposed 3d fit as a true 3d wireframe ... can the sketch be transformed into 3d")
+
+- Core: `wireframe(solid, toViewer)` gives a solid's edges in world space
+  (polyhedron edges seen when a face next to them faces the viewer;
+  cylinders as seen / hidden runs of their circles and two silhouette
+  lines). `liftInk(body, strokes, view)` moves each ink point onto the
+  nearest edge of the body as drawn on the page (within 4 mm), at that
+  edge's depth; points on no edge go to the depth of the body's middle.
+- App: after 3D clean up of free ink the bodies are rested where Enter will
+  put them; each waiting suggestion is drawn every frame through the live
+  camera (dashed edges, hidden ones fainter, faint faces) with its ink lifted
+  onto it in place of the flat strokes. Turning the view doesn't touch the
+  suggestions. **Keep 3D ink** (Options, on): Enter keeps the lifted ink
+  with the feature (`Design::ink3d`), drawn faded in place of the flat
+  strokes while the feature exists; saved as `ink3d` (format version 10).
+- Tests (`tests/test_view3d.cpp`, 3 more): the wireframe is the same in
+  world space whatever the camera; lifted ink lies on the box's edges
+  through synthetic cameras; ink3d round trips.
+
+### Clean up keeps long straight starts (curl fix)
+
+- A stroke's straight start before a curl back was dropped as a "hook":
+  the hook allowances were only relative (20% of the next run). Now capped
+  at `FitOptions::maxHookMm` (6 mm); a lead-in or run-out of a closed loop
+  longer than that which leaves the loop is fitted as its own pieces.
+  Tests: `tests/test_fit_coverage.cpp` (every fitted stroke covers its ink,
+  including Frank's sample files).
+
+### Splines straight from the ink (Frank: "To spline should revert back to the original ink, but in spline form")
+
+- "To spline" on a cleaned-up piece: every piece made from the same
+  stroke(s), if they run end to end, becomes one spline (chainToSpline keeps
+  the outside joins and tangents), then refitted to the whole of the ink,
+  end to end (strokes chained end to end; an end held only where it joins
+  something else). No ink (a piece made without a stroke): the old fit.
+- Ink to spline (`InkController::inkToSplines`, ribbon **Spline**, the
+  lassoed-strokes bar, the Sketch menu): the selected strokes, or all ink not
+  yet fitted, as splines: one per stroke, or one across strokes whose ends
+  meet (1.5 mm); closed strokes closed. A dashed preview; Enter adds them
+  (one undo step, replacing those strokes' old geometry), Esc drops them.
+  **Ink as spline** (Options) makes Clean up do this.
+- The fit: tolerance 0.18 mm rms (or the zoom's jitter), up to one control
+  point per 4 mm (6 to 40), more added while any ink is over 0.5 mm off.
+- No file change: splines keep their strokes (`stroke`, `alsoStrokes`) as before.
+- Tests (`tests/test_ink_spline.cpp`, 5): back to the whole stroke from one
+  piece (within 0.8 mm of the ink, ends on the ink's ends, one undo step);
+  joins to neighbours kept; direct fitting of an open wiggle, a closed blob
+  and two strokes drawn end to end; replacing cleaned-up pieces; save and
+  load; the no-ink fallback.
+- Found on the way: Clean up (`fitStroke`) drops the straight lead-in of an
+  S-shaped stroke that doubles back under it (20 mm of ink unused). Not fixed yet.
+
+### Ribbon tooltips (Frank: "Can you add tooltips to the ribbon menu options?")
+
+- Each ribbon button carries its tooltip with its definition (`RibbonButton`:
+  `tip`, `key`, `whyDisabled`); a test checks every button in
+  `buildRibbonGroups` has one.
+- `Ribbon` (core): shown after 500 ms of pen or mouse hover, or a 600 ms
+  finger hold (whose release then doesn't press the button); hidden after
+  5 s, when the pointer leaves, or on a tap; text "Name (key)" and what it
+  does, or "Not now: ..." for a greyed-out button. Drawn below the button
+  (12 mm clear of a finger), text 2.8 mm high on the glass, kept on screen.
+- Tests: hover timing and hiding, the long press, the lines.
+
 ## Step 1 as built
 
 ### Layout

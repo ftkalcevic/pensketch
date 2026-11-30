@@ -32,6 +32,18 @@ struct Sketch {
     Document content;
 };
 
+// Free ink lifted into 3D by 3D clean up and kept with the feature it made:
+// the strokes (of a free ink sketch) and their 3D polylines.
+struct Ink3D {
+    FeatureId feature = 0;
+    SketchId sketch = 0;
+    std::vector<StrokeId> strokeIds;
+    std::vector<std::vector<Vec3>> strokes;
+    bool operator==(const Ink3D& o) const {
+        return feature == o.feature && sketch == o.sketch && strokeIds == o.strokeIds && strokes == o.strokes;
+    }
+};
+
 class Design {
 public:
     Design();  // the origin planes, nothing else
@@ -72,6 +84,9 @@ public:
     std::vector<FeatureId> featuresUsing(SketchId sketch) const;
     // Moves a plane (one on a face, after a rebuild). True if it changed.
     bool updatePlane(const Plane& p);
+
+    // ---- 3D ink (shown faded in 3D, in place of its flat strokes, while its feature exists) ----
+    std::vector<Ink3D> ink3d;
 
     // ---- View ----
     Camera3D camera;

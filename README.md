@@ -9,7 +9,14 @@ It opens in a 3D workspace: the origin planes, solids and sketches in 3D.
 Every 2D sketch lives on a plane (an origin plane, a flat face of the part,
 or the screen for free ink); in sketch mode the view looks straight at the
 plane and all the 2D tools work on it. Extrude and Cut turn a sketch's closed
-shapes into the part, through OpenCASCADE, drawn with Direct3D 11.
+shapes into the part, through OpenCASCADE, drawn with Direct3D 11. Boxes,
+extruded outlines and cylinders drawn freehand in any turned view are read
+against that view's axes and become sketches and extrudes. Freeform ink can
+go straight to splines (Spline), and "To spline" on a cleaned-up piece goes
+back to the stroke's ink. While 3D clean up's suggestions wait, they are drawn
+as true 3D wireframes through the live camera, with the ink lifted onto their
+edges, so you can turn the view to see where the part will land; the lifted
+ink can be kept in 3D with the feature.
 
 - **Core** (`core/`): portable C++17, no Windows code. Strokes, pen input
   handling, undo, eraser, smoothing, fitting ink to lines, arcs and circles,
@@ -62,7 +69,8 @@ of large buttons runs along the top. In the 3D workspace, tap a plane or face
 (or a row of the model tree), then Sketch; one finger turns the view and two
 move and zoom; a pen stroke is free ink. In sketch mode the pen draws, one
 finger pans and two fingers pinch to zoom (unless "Fingers draw" is on);
-Finish sketch goes back to 3D. The Erase tool lets the pen tip, a finger or
+Finish sketch goes back to 3D. Every ribbon button has a tooltip (hover
+with the pen or mouse, or hold a finger on it), and greyed-out ones say why. The Erase tool lets the pen tip, a finger or
 the mouse erase, for pens without an eraser end. The menus and keyboard
 shortcuts still work.
 

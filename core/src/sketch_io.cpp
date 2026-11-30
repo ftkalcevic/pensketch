@@ -712,6 +712,25 @@ json::Value designToJson(const Design& design) {
     json::Array features;
     for (const Feature& f : design.features()) features.push_back(featureToJson(f));
     root.set("features", std::move(features));
+    // Version 10: 3D ink kept with the features it made (only while they exist).
+    json::Array inks;
+    for (const Ink3D& k : design.ink3d) {
+        if (!design.findFeature(k.feature)) continue;
+        json::Value jk;
+        jk.set("feature", static_cast<unsigned long long>(k.feature));
+        jk.set("sketch", static_cast<unsigned long long>(k.sketch));
+        json::Array ids, strokes;
+        for (StrokeId id : k.strokeIds) ids.push_back(static_cast<unsigned long long>(id));
+        for (const auto& pl : k.strokes) {
+            json::Array pts;
+            for (const Vec3& p : pl) pts.push_back(v3ToJson(p, 1e-3));
+            strokes.push_back(std::move(pts));
+        }
+        jk.set("strokeIds", std::move(ids));
+        jk.set("strokes", std::move(strokes));
+        inks.push_back(std::move(jk));
+    }
+    if (!inks.empty()) root.set("ink3d", std::move(inks));
     root.set("camera", cameraToJson(design.camera));
     if (design.activeSketch) root.set("activeSketch", static_cast<unsigned long long>(design.activeSketch));
     return root;
@@ -773,6 +792,26 @@ Design designFromJson(const json::Value& root) {
             features.push_back(std::move(f));
         }
         design.setFeatures(std::move(features));
+    }
+    if (const json::Value* iv = root.find("ink3d")) {  // version 10
+        if (!iv->isArray()) bad("\"ink3d\" is not an array");
+        for (const auto& jk : iv->asArray()) {
+            if (!jk.isObject()) bad("a 3D ink entry is not an object");
+            Ink3D k;
+            k.feature = idFrom(jk, "feature");
+            k.sketch = idFrom(jk, "sketch");
+            if (const json::Value* ids = jk.find("strokeIds"); ids && ids->isArray())
+                for (const auto& v : ids->asArray()) k.strokeIds.push_back(static_cast<StrokeId>(number(v, "a stroke id")));
+            const json::Value& sv2 = require(jk, "strokes");
+            if (!sv2.isArray()) bad("3D ink strokes are not an array");
+            for (const auto& pl : sv2.asArray()) {
+                if (!pl.isArray()) bad("a 3D ink stroke is not an array");
+                std::vector<Vec3> pts;
+                for (const auto& p : pl.asArray()) pts.push_back(v3FromJson(p, "a 3D ink point"));
+                k.strokes.push_back(std::move(pts));
+            }
+            design.ink3d.push_back(std::move(k));
+        }
     }
     if (const json::Value* cv = root.find("camera")) {
         cameraFromJson(*cv, design.camera);

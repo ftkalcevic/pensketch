@@ -288,6 +288,20 @@ private:
     void toggleRegionAt(Vec2 screenPx);
     void enterFeatureDepth();
     void drawFeatureEdit(Canvas& c);
+    // 3D clean up of free ink, read against the view: bodies into sketches and extrudes.
+    bool acceptViewBodies();
+    // What a drawing read against the view rests on: the part, a solid, an
+    // origin plane; else the plane through the origin facing the viewer.
+    std::optional<double> restHit(const Ray3& ray, const ViewAxes& view) const;
+    const Sketch* freeInkSketchInUse() const;  // ink() is a free ink sketch's
+    // The 3D clean up preview as a true 3D wireframe (and the ink lifted onto
+    // it), and kept 3D ink, through the live camera.
+    void drawSuggestionsIn3D(Canvas& c);
+    void drawKeptInk3D(Canvas& c);
+    std::vector<StrokeId> strokesShownIn3D(SketchId sketch) const;
+    bool keep3dInk_ = true;
+    bool axisGuides_ = true;          // faint X / Y / Z lines while drawing on the 3D view
+    void drawAxisGuides(Canvas& c);
     // ---- Direct3D ----
     D3DScene d3d_;
     GpuMesh gpuPart_, gpuPartEdges_, gpuSolids_, gpuSolidEdges_, gpuPlanes_, gpuPlaneEdges_, gpuHighlight_;

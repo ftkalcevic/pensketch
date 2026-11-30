@@ -8,6 +8,7 @@
 #include <set>
 #include <cstdio>
 
+#include "pensketch/dimension.h"
 #include "pensketch/fitting.h"
 
 namespace pensketch {
@@ -140,6 +141,7 @@ std::optional<Axes> findAxes(const std::vector<Seg>& segs, const std::vector<Clu
 
 Vec3 unit(int i) { return i == 0 ? Vec3{1, 0, 0} : i == 1 ? Vec3{0, 1, 0} : Vec3{0, 0, 1}; }
 double comp(Vec3 p, int i) { return i == 0 ? p.x : i == 1 ? p.y : p.z; }
+double& compRef(Vec3& p, int i) { return i == 0 ? p.x : i == 1 ? p.y : p.z; }
 
 // Towards the viewer, for a parallel projection with these page axes (math coordinates).
 Vec3 viewDirOf(const std::array<Vec2, 3>& dir, const std::array<double, 3>& k) {
@@ -252,18 +254,44 @@ std::optional<Body3D> readCylinder(const Group& g, const Ell& e, const Interpret
     int axis = 2;
     if (angleDiff(angleOf(ds), kPi / 2) > 15 * kPi / 180)
         axis = angleDiff(angleOf(ds), 0) < 15 * kPi / 180 ? 0 : (ds.y * ds.x < 0 ? 0 : 1);
-    const double r = e.f.e.a;  // a circle seen at a slant: its width is the diameter
+    double r = e.f.e.a;  // a circle seen at a slant: its width is the diameter
+    double h = hDrawn;
+    Vec3 ea = unit(axis);
+    const bool fromView = o.view && o.view->usable();
+    if (fromView) {
+        // The world axis whose direction on the page the sides follow.
+        double bestDot = -1;
+        for (int i = 0; i < 3; ++i) {
+            const double c = std::fabs(dot(ds, up(o.view->dir[static_cast<std::size_t>(i)])));
+            if (c > bestDot) {
+                bestDot = c;
+                axis = i;
+            }
+        }
+        // The solid runs from the far end towards the ellipse: -ds on the page.
+        const double sgn = dot(ds * -1.0, up(o.view->dir[static_cast<std::size_t>(axis)])) >= 0 ? 1.0 : -1.0;
+        ea = unit(axis) * sgn;
+        h = hDrawn / std::max(o.view->k[static_cast<std::size_t>(axis)], 1e-6);
+        if (o.snapMm > 0) {
+            r = std::max(o.snapMm, std::round(r / o.snapMm) * o.snapMm);
+            h = std::max(o.snapMm, std::round(h / o.snapMm) * o.snapMm);
+        }
+    }
     Body3D b;
     b.kind = BodyKind::Cylinder;
+    b.fromView = fromView;
     // The visible end is the ellipse; the solid runs from the far end towards it.
-    const Vec3 ea = unit(axis);
-    b.solid = Solid::cylinder(Vec3{0, 0, 0}, ea, r, hDrawn);
+    b.solid = Solid::cylinder(Vec3{0, 0, 0}, ea, r, h);
     // Page axes: the ellipse's centre is the visible end's centre.
     PageAxes pa;
-    pa.origin3 = ea * hDrawn;
+    pa.origin3 = ea * h;
     pa.origin2 = up(e.f.e.centre);
     pa.dir = {Vec2{0.866, 0.5}, Vec2{0.866, -0.5}, Vec2{0, -1}};
     pa.dir[axis] = up(ds * -1.0);  // from the far end towards the ellipse
+    if (fromView) {
+        pa.dir = o.view->dir;
+        pa.k = o.view->k;
+    }
     b.axes = pa;
     // Back on the page, drawn from the ellipse itself.
     const Ellipse2 top = e.f.e;
@@ -295,7 +323,30 @@ std::optional<Body3D> readCylinder(const Group& g, const Ell& e, const Interpret
 std::optional<Body3D> readExtrusion(Group g, const std::vector<Cluster>& page, const Interpret3DOptions& o,
                                     bool cabinet) {
     const double tol = o.axisTolDeg * kPi / 180;
-    auto axesOpt = findAxes(g.segs, page, tol);
+    // Against the view the ink was drawn in, if the edges follow its axes.
+    bool fromView = false;
+    std::optional<Axes> axesOpt;
+    if (o.view && o.view->usable() && !cabinet) {
+        Axes va;
+        for (std::size_t i = 0; i < 3; ++i) {
+            va.dir[i] = up(o.view->dir[i]);
+            va.k[i] = o.view->k[i];
+        }
+        double total = 0, along = 0;
+        for (const auto& sg : g.segs) {
+            total += sg.len();
+            for (int i = 0; i < 3; ++i)
+                if (angleDiff(angleOf(sg.b - sg.a), angleOf(va.dir[static_cast<std::size_t>(i)])) < tol) {
+                    along += sg.len();
+                    break;
+                }
+        }
+        if (total > 0 && along >= 0.6 * total) {
+            axesOpt = va;
+            fromView = true;
+        }
+    }
+    if (!axesOpt) axesOpt = findAxes(g.segs, page, tol);
     DBG3("group: %zu segs, axes %s\n", g.segs.size(), axesOpt ? "ok" : "none");
     for (const auto& sg : g.segs) DBG3("   seg (%.0f,%.0f)-(%.0f,%.0f) ang %.0f\n", sg.a.x, -sg.a.y, sg.b.x, -sg.b.y, angleOf(sg.b - sg.a) * 180 / kPi);
     if (!axesOpt) return std::nullopt;
@@ -309,7 +360,7 @@ std::optional<Body3D> readExtrusion(Group g, const std::vector<Cluster>& page, c
     std::vector<int> vcount;
     auto vertexFor = [&](Vec2 p) {
         int best = -1;
-        double bd = o.joinMm;
+        double bd = fromView ? std::min(o.joinMm, 3.5) : o.joinMm;  // against the view, corners are found where lines meet: join less
         for (std::size_t i = 0; i < vpos.size(); ++i) {
             const double d = distance(vpos[i], p);
             if (d <= bd) {
@@ -382,6 +433,32 @@ std::optional<Body3D> readExtrusion(Group g, const std::vector<Cluster>& page, c
             merged = true;
         }
     }
+    // Against the view: each corner where its edges' lines meet (least
+    // squares), rather than the average of their ends, so overshoots and
+    // gaps at corners don't change the sizes.
+    if (fromView) {
+        for (int v = 0; v < static_cast<int>(vpos.size()); ++v) {
+            double m00 = 0, m01 = 0, m11 = 0, r0 = 0, r1 = 0;
+            int count = 0;
+            for (const auto& e : edges) {
+                if (e.va != v && e.vb != v) continue;
+                const Vec2 d = normalized(e.b - e.a);
+                if (length(d) < 0.5) continue;
+                // (I - d d^T) (x - a) = 0
+                const double a00 = 1 - d.x * d.x, a01 = -d.x * d.y, a11 = 1 - d.y * d.y;
+                m00 += a00;
+                m01 += a01;
+                m11 += a11;
+                r0 += a00 * e.a.x + a01 * e.a.y;
+                r1 += a01 * e.a.x + a11 * e.a.y;
+                ++count;
+            }
+            const double det = m00 * m11 - m01 * m01;
+            if (count < 2 || std::fabs(det) < 0.05 * count * count) continue;  // one edge, or all parallel
+            const Vec2 x{(r0 * m11 - r1 * m01) / det, (m00 * r1 - m01 * r0) / det};
+            if (distance(x, vpos[v]) < 2 * o.joinMm) vpos[v] = x;
+        }
+    }
     const int nv = static_cast<int>(vpos.size());
     DBG3("  axes X %.0f Y %.0f oblique %d; %d corners, %zu edges\n", angleOf(ax.dir[0]) * 180 / kPi, angleOf(ax.dir[1]) * 180 / kPi, ax.oblique, nv, edges.size());
     for (const auto& e : edges) DBG3("   edge %d-%d axis %d\n", e.va, e.vb, e.axis);
@@ -451,7 +528,7 @@ std::optional<Body3D> readExtrusion(Group g, const std::vector<Cluster>& page, c
     // lie square to it (in the end faces). Z first on a tie.
     // Candidates are scored by their end face: a closed outline with the
     // most corners (an L shows as six on its end), then the most edges.
-    const Vec3 viewAll = viewDirOf(ax.dir, ax.k);
+    const Vec3 viewAll = fromView ? o.view->toViewer : viewDirOf(ax.dir, ax.k);
     int A = -1, bestCount = 0, bestFace = 0;
     for (int i : {2, 0, 1}) {
         int count = 0;
@@ -506,8 +583,16 @@ std::optional<Body3D> readExtrusion(Group g, const std::vector<Cluster>& page, c
             changed = true;
         }
     }
+    // Read against the view: sizes to a round step from the first corner.
+    if (fromView && o.snapMm > 0)
+        for (int v = 0; v < nv; ++v)
+            if (placed[v]) {
+                const Vec3 d = P[v] - P[root];
+                P[v] = P[root] + Vec3{std::round(d.x / o.snapMm) * o.snapMm, std::round(d.y / o.snapMm) * o.snapMm,
+                                      std::round(d.z / o.snapMm) * o.snapMm};
+            }
     // The end face you see.
-    const Vec3 view = viewDirOf(ax.dir, ax.k);
+    const Vec3 view = fromView ? o.view->toViewer : viewDirOf(ax.dir, ax.k);
     const double sgn = dot(unit(A), view) >= 0 ? 1.0 : -1.0;
     double lo = 1e300, hi = -1e300;
     for (int v = 0; v < nv; ++v)
@@ -575,6 +660,9 @@ std::optional<Body3D> readExtrusion(Group g, const std::vector<Cluster>& page, c
     }
     b.kind = (square || (outline.size() == 4 && allAxis)) ? BodyKind::Box : BodyKind::Extrusion;
     b.solid = prismFrom(outline, unit(A) * (-sgn * depth));
+    b.fromView = fromView;
+    b.outline = outline;
+    b.extrude = unit(A) * (-sgn * depth);
     // Page axes for drawing it back: the root corner is where it was drawn.
     PageAxes pa;
     pa.origin2 = up(vpos[root]);
@@ -610,7 +698,8 @@ std::optional<Body3D> readExtrusion(Group g, const std::vector<Cluster>& page, c
 
 }  // namespace
 
-std::vector<Body3D> interpret3D(const std::vector<Stroke>& strokes, const Interpret3DOptions& o, bool cabinet) {
+std::vector<Body3D> interpret3D(const std::vector<Stroke>& strokes, const Interpret3DOptions& o, bool cabinet,
+                                std::string* note) {
     // 1. Strokes into straight edges and ellipses.
     std::vector<Seg> segs;
     std::vector<Ell> ells;
@@ -800,7 +889,10 @@ std::vector<Body3D> interpret3D(const std::vector<Stroke>& strokes, const Interp
             pb.add({e.f.e.centre.x + e.f.e.a, -e.f.e.centre.y + e.f.e.a});
         }
         const Box3 sb = b->solid.bounds();
-        const Vec3 shift{0.5 * (pb.minX + pb.maxX) - sb.centre().x, -0.5 * (pb.minY + pb.maxY) - sb.centre().y, -sb.min.z};
+        Vec3 shift{0.5 * (pb.minX + pb.maxX) - sb.centre().x, -0.5 * (pb.minY + pb.maxY) - sb.centre().y, -sb.min.z};
+        // Read against the view: where it was drawn, on the ink's plane.
+        if (b->fromView) shift = o.view->plane.sketchToWorld(b->axes.origin2) - b->axes.origin3;
+        for (auto& v : b->outline) v += shift;
         for (auto& v : b->solid.vertices) v += shift;
         b->solid.base += shift;
         b->worldShift = shift;
@@ -831,7 +923,460 @@ std::vector<Body3D> interpret3D(const std::vector<Stroke>& strokes, const Interp
             break;
         }
     }
+    if (note) {
+        int viewed = 0;
+        for (const auto& b : out) viewed += b.fromView ? 1 : 0;
+        if (!o.view) note->clear();
+        else if (!o.view->usable())
+            *note = "the view looks (nearly) straight along an axis, or two axes look the same way on the screen: turn the "
+                    "view so X, Y and Z all show (read as an isometric drawing instead)";
+        else if (viewed == static_cast<int>(out.size()))
+            *note = out.empty() ? "" : "read against the view's X, Y and Z";
+        else
+            *note = "some edges don't follow the view's axes: those were read as an isometric or oblique drawing";
+    }
     return out;
+}
+
+std::vector<WireEdge> wireframe(const Solid& s, Vec3 toViewer, int segments) {
+    std::vector<WireEdge> out;
+    if (s.kind == SolidKind::Cylinder) {
+        const Vec3 a = normalized(s.axis);
+        const Vec3 u = anyPerpendicular(a), v = cross(a, u);
+        for (int end = 0; end < 2; ++end) {
+            const Vec3 c = end == 0 ? s.base : s.base + a * s.height;
+            const Vec3 capN = end == 0 ? -a : a;
+            const bool capSeen = dot(capN, toViewer) > 0;
+            // The circle in runs of seen and hidden points.
+            WireEdge run;
+            for (int i = 0; i <= segments; ++i) {
+                const double t = 2 * kPi * i / segments;
+                const Vec3 radial = u * std::cos(t) + v * std::sin(t);
+                const bool seen = capSeen || dot(radial, toViewer) > 0;
+                const Vec3 p = c + radial * s.radius;
+                if (!run.pts.empty() && seen != run.visible) {
+                    run.pts.push_back(p);
+                    out.push_back(run);
+                    run = WireEdge{};
+                }
+                if (run.pts.empty()) run.visible = seen;
+                run.pts.push_back(p);
+            }
+            if (run.pts.size() >= 2) out.push_back(run);
+        }
+        Vec3 side = cross(a, toViewer);
+        if (length(side) > 1e-9) {
+            side = normalized(side) * s.radius;
+            for (double sg : {1.0, -1.0})
+                out.push_back({{s.base + side * sg, s.base + a * s.height + side * sg}, true});
+        }
+        return out;
+    }
+    // Polyhedron: an edge is seen when a face beside it faces the viewer.
+    std::map<std::pair<int, int>, bool> seen;
+    for (const auto& f : s.faces) {
+        Vec3 n{0, 0, 0};
+        for (std::size_t i = 0; i < f.size(); ++i) {
+            const Vec3 p = s.vertices[static_cast<std::size_t>(f[i])], q = s.vertices[static_cast<std::size_t>(f[(i + 1) % f.size()])];
+            n.x += (p.y - q.y) * (p.z + q.z);
+            n.y += (p.z - q.z) * (p.x + q.x);
+            n.z += (p.x - q.x) * (p.y + q.y);
+        }
+        const bool front = dot(n, toViewer) > 1e-9;
+        for (std::size_t i = 0; i < f.size(); ++i) {
+            const int x = f[i], y = f[(i + 1) % f.size()];
+            auto& e = seen[{std::min(x, y), std::max(x, y)}];
+            e = e || front;
+        }
+    }
+    for (const auto& [k, vis] : seen)
+        out.push_back({{s.vertices[static_cast<std::size_t>(k.first)], s.vertices[static_cast<std::size_t>(k.second)]}, vis});
+    return out;
+}
+
+std::vector<std::vector<Vec3>> liftInk(const Body3D& b, const std::vector<Stroke>& strokes, const ViewAxes& view,
+                                       double tolMm) {
+    std::vector<std::vector<Vec3>> out(strokes.size());
+    // The body's edges as seen when drawn: in 3D and on the page.
+    std::vector<std::vector<Vec3>> e3;
+    for (const auto& w : wireframe(b.solid, view.toViewer, 72)) e3.push_back(w.pts);
+    std::vector<std::vector<Vec2>> e2;
+    for (const auto& pl : e3) {
+        std::vector<Vec2> q;
+        for (const Vec3& p : pl) q.push_back(view.plane.worldToSketch(p));
+        e2.push_back(std::move(q));
+    }
+    const Vec3 centre = b.solid.bounds().centre();
+    for (std::size_t si = 0; si < strokes.size(); ++si) {
+        const Stroke& s = strokes[si];
+        if (std::find(b.strokes.begin(), b.strokes.end(), s.id) == b.strokes.end()) continue;
+        for (const auto& sp : s.points) {
+            const Vec2 q = sp.pos;
+            double best = tolMm;
+            Vec3 at;
+            bool found = false;
+            for (std::size_t e = 0; e < e2.size(); ++e)
+                for (std::size_t i = 0; i + 1 < e2[e].size(); ++i) {
+                    double t = 0;
+                    const Vec2 c = closestPointOnSegment(q, e2[e][i], e2[e][i + 1], &t);
+                    const double d = distance(c, q);
+                    if (d < best) {
+                        best = d;
+                        // A parallel view keeps proportions along a line: the same t in 3D.
+                        at = lerp(e3[e][i], e3[e][i + 1], t);
+                        found = true;
+                    }
+                }
+            if (!found) {  // a stray mark: at the body's depth, on its line of sight
+                const Vec3 w = view.plane.sketchToWorld(q);
+                at = w + view.toViewer * dot(centre - w, view.toViewer);
+            }
+            out[si].push_back(at);
+        }
+    }
+    return out;
+}
+
+ViewAxes viewAxesFor(const Plane& inkPlane) {
+    ViewAxes v;
+    v.plane = inkPlane;
+    v.toViewer = inkPlane.normal;
+    const Vec3 yAxis = inkPlane.yAxis();
+    for (std::size_t i = 0; i < 3; ++i) {
+        const Vec3 e = unit(static_cast<int>(i));
+        const Vec2 d{dot(e, inkPlane.xAxis), -dot(e, yAxis)};  // sketch mm, y down
+        v.k[i] = length(d);
+        v.dir[i] = v.k[i] > 1e-9 ? d / v.k[i] : Vec2{0, 0};
+        if (v.k[i] < v.k[static_cast<std::size_t>(v.shortest)]) v.shortest = static_cast<int>(i);
+    }
+    // Two axes lying (nearly) along the same line on the page can't be told apart.
+    for (std::size_t i = 0; i < 3; ++i)
+        for (std::size_t j = i + 1; j < 3; ++j) {
+            const double c = std::fabs(dot(v.dir[i], v.dir[j]));
+            v.closestAngleDeg = std::min(v.closestAngleDeg, std::acos(std::min(1.0, c)) * 180 / kPi);
+        }
+    return v;
+}
+
+namespace {
+
+// One way to make a body: a profile (world points; a cylinder's centre) and
+// the step from it to the other end.
+struct Prism {
+    std::vector<Vec3> outline;
+    Vec3 centre;
+    Vec3 extrude;
+    int axis = -1;  // the world axis it runs along, if any
+};
+
+std::string formatOffset(double v) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.2f", std::fabs(v));
+    std::string t = buf;
+    while (!t.empty() && t.back() == '0') t.pop_back();
+    if (!t.empty() && t.back() == '.') t.pop_back();
+    return t;
+}
+
+}  // namespace
+
+std::optional<BodyAsFeature> featureFromBody(const Body3D& b, double tol, const std::vector<Plane>& faces) {
+    std::vector<Prism> ways;
+    double radius = 0;
+    auto axisOf = [](Vec3 d) {
+        const Vec3 n = normalized(d);
+        for (int i = 0; i < 3; ++i)
+            if (std::fabs(comp(n, i)) > 0.9999) return i;
+        return -1;
+    };
+    if (b.kind == BodyKind::Cylinder) {
+        const Vec3 a = normalized(b.solid.axis);
+        if (length(a) < 0.5 || !(b.solid.radius > 0) || !(b.solid.height > 0)) return std::nullopt;
+        Prism w;
+        w.centre = b.solid.base;
+        w.extrude = a * b.solid.height;
+        w.axis = axisOf(a);
+        ways.push_back(w);
+        radius = b.solid.radius;
+    } else {
+        if (b.outline.size() < 3 || length(b.extrude) < tol) return std::nullopt;
+        // A box lined up with the world axes can be made along any of them.
+        bool aligned = b.kind == BodyKind::Box && b.solid.vertices.size() == 8;
+        Vec3 lo{1e300, 1e300, 1e300}, hi{-1e300, -1e300, -1e300};
+        for (const Vec3& v : b.solid.vertices)
+            for (int i = 0; i < 3; ++i) {
+                compRef(lo, i) = std::min(comp(lo, i), comp(v, i));
+                compRef(hi, i) = std::max(comp(hi, i), comp(v, i));
+            }
+        for (const Vec3& v : b.solid.vertices)
+            for (int i = 0; i < 3; ++i)
+                aligned = aligned && (std::fabs(comp(v, i) - comp(lo, i)) < tol || std::fabs(comp(v, i) - comp(hi, i)) < tol);
+        if (aligned) {
+            for (int i : {2, 0, 1}) {  // up first: a box on the ground is sketched on XY
+                const int j = (i + 1) % 3, k = (i + 2) % 3;
+                auto at = [&](double u, double v) {
+                    Vec3 q = lo;
+                    compRef(q, j) = u;
+                    compRef(q, k) = v;
+                    return q;
+                };
+                Prism w;
+                w.outline = {at(comp(lo, j), comp(lo, k)), at(comp(hi, j), comp(lo, k)), at(comp(hi, j), comp(hi, k)),
+                             at(comp(lo, j), comp(hi, k))};
+                w.extrude = unit(i) * (comp(hi, i) - comp(lo, i));
+                w.axis = i;
+                ways.push_back(w);
+            }
+        } else {
+            Prism w;
+            w.outline = b.outline;
+            w.extrude = b.extrude;
+            w.axis = axisOf(b.extrude);
+            ways.push_back(w);
+        }
+        for (Prism& w : ways) {
+            w.centre = {0, 0, 0};
+            for (const Vec3& q : w.outline) w.centre += q;
+            w.centre = w.centre / static_cast<double>(w.outline.size());
+        }
+    }
+
+    // Which way, from which end, on which plane.
+    struct Pick {
+        const Prism* way = nullptr;
+        bool fromEnd = false;  // the sketch is on the far end, extruding back
+        Plane plane;
+        PlaneId planeId = 0;
+        int face = -1;
+    };
+    std::optional<Pick> pick;
+    auto tryPlanes = [&](const std::vector<Plane>& planes, bool origin) {
+        for (const Prism& w : ways)
+            for (std::size_t pi = 0; pi < planes.size(); ++pi)
+                for (int e = 0; e < 2; ++e) {
+                    const Plane& pl = planes[pi];
+                    const Vec3 run = normalized(e == 0 ? w.extrude : -w.extrude);
+                    const Vec3 at = e == 0 ? w.centre : w.centre + w.extrude;
+                    if (std::fabs(dot(run, pl.normal)) < 0.9999 || std::fabs(pl.signedDistance(at)) > tol) continue;
+                    Pick k;
+                    k.way = &w;
+                    k.fromEnd = e == 1;
+                    k.plane = pl;
+                    if (origin) k.planeId = pl.id;
+                    else k.face = static_cast<int>(pi);
+                    pick = k;
+                    return;
+                }
+    };
+    tryPlanes(originPlanes(), true);
+    if (!pick) tryPlanes(faces, false);
+    if (!pick) {
+        // Floating: the nearest parallel origin plane, offset to its lower end.
+        const Prism& w = ways.front();
+        Pick k;
+        k.way = &w;
+        const int axis = w.axis >= 0 ? w.axis : 2;
+        Plane base;
+        for (const Plane& op : originPlanes())
+            if (std::fabs(dot(op.normal, unit(axis))) > 0.9999) base = op;
+        const Vec3 n = normalized(w.extrude);
+        if (w.axis >= 0) {
+            // From the end the body runs from along the plane's normal.
+            k.fromEnd = dot(n, base.normal) < 0;
+            const Vec3 at = k.fromEnd ? w.centre + w.extrude : w.centre;
+            const double off = base.signedDistance(at);
+            k.plane = Plane::make(0, base.name + " offset " + formatOffset(off) + " mm", base.origin + base.normal * off,
+                                  base.normal, base.xAxis);
+        } else {
+            k.plane = Plane::make(0, "Plane", w.centre, n, std::fabs(n.z) < 0.9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0});
+        }
+        pick = k;
+    }
+
+    BodyAsFeature f;
+    const Prism& w = *pick->way;
+    f.planeId = pick->planeId;
+    f.face = pick->face;
+    f.plane = pick->plane;
+    f.depth = length(w.extrude);
+    const Vec3 run = pick->fromEnd ? -w.extrude : w.extrude;
+    f.flipped = dot(run, f.plane.normal) < 0;
+    const Vec3 shift = pick->fromEnd ? w.extrude : Vec3{0, 0, 0};
+    if (b.kind == BodyKind::Cylinder) {
+        f.geometry.push_back(Primitive::circle(f.plane.worldToSketch(w.centre + shift), radius));
+    } else {
+        std::vector<Vec2> pts;
+        for (const Vec3& q : w.outline) pts.push_back(f.plane.worldToSketch(q + shift));
+        for (std::size_t i = 0; i < pts.size(); ++i) f.geometry.push_back(Primitive::line(pts[i], pts[(i + 1) % pts.size()]));
+    }
+    f.constraints = outlineConstraints(f.geometry);
+    return f;
+}
+
+std::vector<Constraint> outlineConstraints(std::vector<Primitive>& g, bool dimension, double joinMm,
+                                           ConstraintId firstId, const std::vector<Constraint>& existing) {
+    PrimitiveId next = 1;
+    for (const auto& p : g) next = std::max(next, p.id + 1);
+    for (auto& p : g)
+        if (p.id == 0) p.id = next++;
+    std::vector<Constraint> out;
+    ConstraintId cid = firstId;
+    for (const auto& c : existing) cid = std::max(cid, c.id + 1);
+    auto add = [&](Constraint c) {
+        for (const auto& e : existing)
+            if (sameConstraint(e, c)) return;
+        for (const auto& e : out)
+            if (sameConstraint(e, c)) return;
+        c.id = cid++;
+        out.push_back(c);
+    };
+    auto ended = [](const Primitive& p) { return p.kind == PrimitiveKind::Line || p.kind == PrimitiveKind::Arc; };
+    // Corners: ends that meet (or nearly) are moved together and joined.
+    for (std::size_t i = 0; i < g.size(); ++i) {
+        if (!ended(g[i]) || g[i].construction) continue;
+        for (std::size_t j = i + 1; j < g.size(); ++j) {
+            if (!ended(g[j]) || g[j].construction) continue;
+            for (PointRef ri : {PointRef::Start, PointRef::End})
+                for (PointRef rj : {PointRef::Start, PointRef::End}) {
+                    const Vec2 pi = pointOf(g[i], ri), pj = pointOf(g[j], rj);
+                    if (distance(pi, pj) > joinMm) continue;
+                    if (distance(pi, pj) > 0) g[j] = withEndAt(g[j], rj, pi);
+                    Constraint c;
+                    c.type = ConstraintType::Coincident;
+                    c.p1 = g[i].id;
+                    c.r1 = ri;
+                    c.p2 = g[j].id;
+                    c.r2 = rj;
+                    add(c);
+                }
+        }
+    }
+    // Lines along the axes; other square corners.
+    const double axisTol = std::sin(0.5 * 3.14159265358979323846 / 180.0);
+    std::vector<int> axis(g.size(), 0);  // 1 horizontal, 2 vertical
+    for (std::size_t i = 0; i < g.size(); ++i) {
+        if (g[i].kind != PrimitiveKind::Line || g[i].construction) continue;
+        const Vec2 d = g[i].b - g[i].a;
+        const double len = length(d);
+        if (len < 1e-9) continue;
+        Constraint c;
+        c.p1 = g[i].id;
+        if (std::fabs(d.y) / len < axisTol) {
+            c.type = ConstraintType::Horizontal;
+            axis[i] = 1;
+        } else if (std::fabs(d.x) / len < axisTol) {
+            c.type = ConstraintType::Vertical;
+            axis[i] = 2;
+        } else {
+            continue;
+        }
+        add(c);
+    }
+    bool square = true;  // every line horizontal or vertical
+    for (std::size_t i = 0; i < g.size(); ++i)
+        if (g[i].kind == PrimitiveKind::Line && !g[i].construction && axis[i] == 0) square = false;
+    const std::vector<Constraint> joins = out;
+    for (const auto& c : joins) {
+        if (c.type != ConstraintType::Coincident) continue;
+        std::size_t ia = g.size(), ib = g.size();
+        for (std::size_t k = 0; k < g.size(); ++k) {
+            if (g[k].id == c.p1) ia = k;
+            if (g[k].id == c.p2) ib = k;
+        }
+        if (ia == g.size() || ib == g.size()) continue;
+        const Primitive& a = g[ia];
+        const Primitive& b = g[ib];
+        if (a.kind != PrimitiveKind::Line || b.kind != PrimitiveKind::Line) continue;
+        if (axis[ia] != 0 && axis[ib] != 0) continue;  // H and V already square it
+        const Vec2 da = normalized(a.b - a.a), db = normalized(b.b - b.a);
+        if (std::fabs(dot(da, db)) > axisTol) continue;
+        Constraint p;
+        p.type = ConstraintType::Perpendicular;
+        p.p1 = a.id;
+        p.p2 = b.id;
+        add(p);
+    }
+    if (dimension) {
+        Vec2 centre{0, 0};
+        int n = 0;
+        for (const auto& p : g)
+            if (ended(p)) {
+                centre = centre + p.a + p.b;
+                n += 2;
+            }
+        if (n) centre = centre / static_cast<double>(n);
+        // The last line of each direction is left to the closing of the shape.
+        std::vector<bool> skip(g.size(), false);
+        bool skippedH = false, skippedV = false;
+        if (square)
+            for (std::size_t k = g.size(); k-- > 0;) {
+                if (axis[k] == 1 && !skippedH) skip[k] = skippedH = true;
+                if (axis[k] == 2 && !skippedV) skip[k] = skippedV = true;
+            }
+        for (std::size_t k = 0; k < g.size(); ++k) {
+            const Primitive& p = g[k];
+            if (p.construction) continue;
+            Constraint d;
+            d.p1 = p.id;
+            d.r1 = PointRef::Whole;
+            if (p.kind == PrimitiveKind::Circle) {
+                d.type = ConstraintType::Radius;
+                d.value = p.radius;
+                d.dimOffset = defaultDimensionOffset(p, d.type, p.centre, 6.0);
+            } else if (p.kind == PrimitiveKind::Line && square && !skip[k]) {
+                d.type = ConstraintType::Distance;
+                d.value = length(p.b - p.a);
+                d.dimOffset = defaultDimensionOffset(p, d.type, centre, 6.0);
+            } else {
+                continue;
+            }
+            add(d);
+        }
+    }
+    return out;
+}
+
+bool restBody(Body3D& b, const ViewAxes& view, const std::function<std::optional<double>(const Ray3&)>& hit,
+              double snapMm) {
+    // The middle of its lowest part.
+    Vec3 low;
+    if (b.solid.kind == SolidKind::Cylinder) {
+        const Vec3 a = normalized(b.solid.axis);
+        const Vec3 mid = b.solid.base + a * (0.5 * b.solid.height);
+        if (std::fabs(a.z) > 0.99) low = a.z > 0 ? b.solid.base : b.solid.base + a * b.solid.height;
+        else low = mid - Vec3{0, 0, b.solid.radius};
+    } else {
+        if (b.solid.vertices.empty()) return false;
+        double zmin = 1e300;
+        for (const Vec3& v : b.solid.vertices) zmin = std::min(zmin, v.z);
+        Vec3 sum{0, 0, 0};
+        int n = 0;
+        for (const Vec3& v : b.solid.vertices)
+            if (v.z < zmin + 0.01) {
+                sum += v;
+                ++n;
+            }
+        low = sum / static_cast<double>(n);
+    }
+    const Vec2 page = view.plane.worldToSketch(low);
+    Ray3 ray;
+    ray.origin = view.plane.sketchToWorld(page) + view.toViewer * 1e5;
+    ray.dir = -view.toViewer;
+    const auto t = hit(ray);
+    if (!t) return false;
+    const Vec3 h = ray.origin + ray.dir * *t;
+    Vec3 shift = view.toViewer * dot(h - low, view.toViewer);
+    if (snapMm > 0) {
+        const Vec3 at = low + shift;
+        const Vec3 snapped{std::round(at.x / snapMm) * snapMm, std::round(at.y / snapMm) * snapMm,
+                           std::round(at.z / snapMm) * snapMm};
+        shift += snapped - at;
+    }
+    for (auto& v : b.solid.vertices) v += shift;
+    for (auto& v : b.outline) v += shift;
+    b.solid.base += shift;
+    b.worldShift += shift;
+    return true;
 }
 
 std::optional<Body3D> cabinetVersion(const std::vector<Stroke>& strokes, const Body3D& b, const Interpret3DOptions& o) {

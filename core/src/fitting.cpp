@@ -216,7 +216,7 @@ public:
         if (to - from < 8) return 0;
         if (lineFits(slice(pts_, from, to))) return 0;  // one line already covers the run
         const double segLen = pathLength(slice(pts_, from, to));
-        const double hookLen = std::max(3.0 * o_.jitterMm, 0.15 * segLen);
+        const double hookLen = std::max(3.0 * o_.jitterMm, std::min(0.15 * segLen, o_.maxHookMm));
         const std::size_t limit = atStart ? to : from;
         auto gained = [&](std::size_t anchor) {
             const std::size_t r = reachLine(anchor, limit, atStart);
@@ -551,7 +551,11 @@ void dropEndSpurs(const std::vector<Vec2>& pts, std::vector<std::size_t>& corner
     auto isSpur = [&](std::size_t tip, std::size_t corner, std::size_t far) {
         const double spurLen = runLength(std::min(tip, corner), std::max(tip, corner));
         const double nextLen = runLength(std::min(corner, far), std::max(corner, far));
-        if (spurLen <= std::max(4.0 * o.jitterMm, 0.2 * nextLen)) return true;  // a short tick
+        // However long the next run, a spur is never more than a hook's length:
+        // a longer first or last run is ink that was meant (a straight start).
+        const double cap = std::max(o.maxHookMm, 4.0 * o.jitterMm);
+        if (spurLen > cap) return false;
+        if (spurLen <= std::max(4.0 * o.jitterMm, std::min(0.2 * nextLen, cap))) return true;  // a short tick
         if (spurLen > std::max(4.0 * o.jitterMm, 0.3 * nextLen)) return false;
         const Vec2 dSpur = normalized(corner > tip ? pts[corner] - pts[tip] : pts[tip] - pts[corner]);
         const Vec2 dNext = normalized(far > corner ? pts[far] - pts[corner] : pts[corner] - pts[far]);
@@ -566,7 +570,8 @@ void dropEndSpurs(const std::vector<Vec2>& pts, std::vector<std::size_t>& corner
 // crossed or came back near its own path (circles are often drawn with a
 // lead-in or an overlap). Cuts the stroke down to that loop. Returns false
 // for an open stroke.
-bool extractLoop(std::vector<Vec2>& pts, double closeTol) {
+bool extractLoop(std::vector<Vec2>& pts, double closeTol, std::vector<Vec2>* headOut = nullptr,
+                 std::vector<Vec2>* tailOut = nullptr) {
     const std::size_t n = pts.size();
     if (n < 8) return false;
     std::vector<double> at(n, 0.0);  // path length to each point
@@ -574,6 +579,15 @@ bool extractLoop(std::vector<Vec2>& pts, double closeTol) {
     const double total = at[n - 1];
     const double edge = 0.35 * total;  // tails are looked for in the first and last 35%
     auto cut = [&](std::size_t from, std::size_t to, Vec2 seam) {
+        // What is left either side of the loop: a lead-in and an overlap.
+        if (headOut) {
+            headOut->assign(pts.begin(), pts.begin() + static_cast<std::ptrdiff_t>(from));
+            headOut->push_back(seam);
+        }
+        if (tailOut) {
+            tailOut->assign(1, seam);
+            tailOut->insert(tailOut->end(), pts.begin() + static_cast<std::ptrdiff_t>(to) + 1, pts.end());
+        }
         std::vector<Vec2> loop{seam};
         loop.insert(loop.end(), pts.begin() + static_cast<std::ptrdiff_t>(from),
                     pts.begin() + static_cast<std::ptrdiff_t>(to) + 1);
@@ -805,8 +819,48 @@ StrokeFit fitStroke(const Stroke& stroke, const FitOptions& opts) {
         return result;
     }
 
-    const bool closedPath = extractLoop(pts, std::max(3.0 * opts.jitterMm, opts.closeGapFraction * size));
+    std::vector<Vec2> head, tail;
+    const bool closedPath = extractLoop(pts, std::max(3.0 * opts.jitterMm, opts.closeGapFraction * size), &head, &tail);
     if (closedPath && distance(pts.front(), pts.back()) > 1e-9) pts.push_back(pts.front());
+    // A lead-in or run-out longer than a hook is ink too, unless it only goes
+    // round the loop again (an overlap): fitted on its own and kept.
+    std::vector<Primitive> extra;
+    if (closedPath) {
+        const std::vector<Vec2> loopPts = pts;
+        for (const std::vector<Vec2>* t : {&head, &tail}) {
+            // A lead-in up to a fifth of the loop is part of drawing a circle.
+            if (t->size() < 2 || pathLength(*t) <= std::max({opts.maxHookMm, 4.0 * opts.jitterMm, 0.25 * pathLength(loopPts)}))
+                continue;
+            double off = 0;  // how far it strays from the loop
+            for (Vec2 q : *t) {
+                double best = 1e300;
+                for (std::size_t i = 0; i + 1 < loopPts.size(); ++i)
+                    best = std::min(best, distancePointSegment(q, loopPts[i], loopPts[i + 1]));
+                off = std::max(off, best);
+            }
+            if (off <= std::max(2.0 * opts.jitterMm, 0.15 * size)) continue;  // an overlap, on the loop
+            Stroke part;
+            part.id = stroke.id;
+            part.construction = stroke.construction;
+            for (Vec2 q : *t) {
+                StrokePoint sp;
+                sp.pos = q;
+                part.points.push_back(sp);
+            }
+            FitOptions open = opts;
+            open.closeGapFraction = 0;  // a tail is never closed
+            const StrokeFit tf = fitStroke(part, open);
+            extra.insert(extra.end(), tf.primitives.begin(), tf.primitives.end());
+        }
+    }
+    auto finish = [&](StrokeFit& r) {
+        for (auto& p : extra) {
+            p.source = stroke.id;
+            p.construction = stroke.construction;
+            r.primitives.push_back(p);
+        }
+        return r;
+    };
 
     // A whole circle: a closed loop with no sharp turns that a circle fits
     // roughly. Hand-drawn circles come out lopsided, so this is generous.
@@ -819,7 +873,7 @@ StrokeFit fitStroke(const Stroke& stroke, const FitOptions& opts) {
             c.source = stroke.id;
             result.primitives.push_back(c);
             result.closed = true;
-            return result;
+            return finish(result);
         }
     }
 
@@ -861,7 +915,7 @@ StrokeFit fitStroke(const Stroke& stroke, const FitOptions& opts) {
             c.source = stroke.id;
             result.primitives.push_back(c);
             result.closed = true;
-            return result;
+            return finish(result);
         }
     }
 
@@ -880,7 +934,7 @@ StrokeFit fitStroke(const Stroke& stroke, const FitOptions& opts) {
         p.prim.construction = stroke.construction;
         result.primitives.push_back(p.prim);
     }
-    return result;
+    return finish(result);
 }
 
 }  // namespace pensketch

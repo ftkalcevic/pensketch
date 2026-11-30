@@ -1,4 +1,5 @@
 #include "pensketch/regenerate.h"
+#include "pensketch/sketch3d.h"
 
 #include <algorithm>
 #include <cmath>
@@ -65,6 +66,48 @@ std::vector<int> chosenRegions(const std::vector<Region>& regions, const std::ve
         if (r >= 0 && std::find(out.begin(), out.end(), r) == out.end()) out.push_back(r);
     }
     return out;
+}
+
+std::vector<Vec2> explicitRegions(const std::vector<Region>& regions, const std::vector<Vec2>& points) {
+    if (!points.empty()) return points;
+    std::vector<Vec2> out;
+    for (int ri : chosenRegions(regions, {})) out.push_back(regions[static_cast<std::size_t>(ri)].inside);
+    return out;
+}
+
+bool featureReady(const Feature& f, const std::vector<Region>& regions, std::string* why) {
+    auto no = [&](const char* m) {
+        if (why) *why = m;
+        return false;
+    };
+    if (regions.empty()) return no("the sketch has no closed shapes");
+    if (chosenRegions(regions, f.regions).empty()) return no("no shape is chosen: tap one to use it");
+    if (f.depthType != DepthType::ThroughAll && !(f.depth > 0)) return no("the depth must be more than 0");
+    return true;
+}
+
+int repairFeatureSketches(Design& d) {
+    int changed = 0;
+    for (Sketch& s : d.sketches()) {
+        bool used = false;
+        for (const Feature& f : d.features()) used = used || f.sketch == s.id;
+        if (!used) continue;
+        Document& doc = s.content;
+        std::vector<Primitive> g = doc.geometry();
+        if (g.empty()) continue;
+        const bool bare = doc.strokes().empty() && doc.constraints().empty();
+        std::vector<Constraint> add = outlineConstraints(g, bare, 1e-3, 1, doc.constraints());
+        if (!bare)
+            add.erase(std::remove_if(add.begin(), add.end(),
+                                     [](const Constraint& c) { return c.type != ConstraintType::Coincident; }),
+                      add.end());
+        if (add.empty()) continue;
+        std::vector<Constraint> all = doc.constraints();
+        all.insert(all.end(), add.begin(), add.end());
+        doc.setGeometry(std::move(g), std::move(all));
+        ++changed;
+    }
+    return changed;
 }
 
 namespace {

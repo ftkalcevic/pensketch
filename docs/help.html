@@ -176,6 +176,12 @@
   <figcaption>The ribbon. On a narrow window it shows icons only, or wraps onto more rows.</figcaption>
 </figure>
 
+<p><b>Tooltips</b>: hold the pen just above a button (or rest the mouse on it) for half a second, or hold a finger on it for a little longer, and a tooltip says what it does and its key. A greyed-out button's tooltip says what it needs first. A finger held on a button shows the tooltip without pressing it; the tooltip goes when the pen moves away, on a tap elsewhere, or after five seconds.</p>
+<figure>
+  <img src="images/help-tooltip.png" alt="The tooltip for the greyed-out Cut button: Cut. Not now: select a sketch, and extrude a part to cut first">
+  <figcaption>A greyed-out button's tooltip says what it needs.</figcaption>
+</figure>
+
 <h3 id="ribbon-file">File</h3>
 <table>
   <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
@@ -207,6 +213,7 @@
 <h3 id="ribbon-sketch">Sketch</h3>
 <table>
   <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-button="Spline">Spline</td><td>Turns the selected strokes (or every stroke not yet cleaned up) straight into splines, without lines and arcs first: one per stroke, or one across strokes drawn end to end; a stroke that closes on itself gives a closed spline. Shown dashed until <kbd>Enter</kbd> keeps them (<kbd>Esc</kbd> drops them). See <a href="#splines">Splines</a>.</td><td class="key"></td></tr>
   <tr><td class="btn" data-button="Clean up">Clean up</td><td>Turns the selected strokes (or every stroke not yet cleaned up) into lines, arcs and circles, and suggests constraints. See <a href="#cleanup">Clean up</a>.</td><td class="key"><kbd>C</kbd></td></tr>
   <tr><td class="btn" data-button="Accept">Accept</td><td>Adds the suggestions that are switched on (green) and adjusts the geometry so they hold. Also picks the best guess for writing in the Text tool.</td><td class="key"><kbd>Enter</kbd></td></tr>
   <tr><td class="btn" data-button="Reject">Reject</td><td>Drops all the suggestions.</td><td class="key"><kbd>Esc</kbd></td></tr>
@@ -223,6 +230,8 @@
   <tr><td class="btn" data-button="Extrude">Extrude</td><td>Makes the selected sketch's closed shapes solid. See <a href="#features">Extrude and Cut</a>.</td><td class="key"></td></tr>
   <tr><td class="btn" data-button="Cut">Cut</td><td>Cuts the selected sketch's closed shapes out of the part (through all to start with).</td><td class="key"></td></tr>
   <tr><td class="btn" data-button="Delete">Delete</td><td>Deletes the selected feature (Undo brings it back), or a sketch no feature uses (asks first; can't be undone).</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Axis guides">Axis guides</td><td>Options group: faint X, Y and Z lines through the pen while a stroke starts on the 3D view. See <a href="#cleanup3d-view">Drawing in a turned view</a>.</td><td class="key"></td></tr>
+  <tr><td class="btn" data-button="Keep 3D ink">Keep 3D ink</td><td>Options group (on by default): after 3D clean up of ink drawn in a turned view, the ink is kept in 3D on the new feature, faded. See <a href="#cleanup3d-preview">The 3D preview and 3D ink</a>.</td><td class="key"></td></tr>
   <tr><td class="btn" data-button="Model tree">Model tree</td><td>Shows or folds away the model tree (the planes and sketches).</td><td class="key"></td></tr>
   <tr><td class="btn" data-button="3D clean up">3D clean up</td><td>Reads 3D drawings (free ink outside sketch mode; in sketch mode, the sketch's selected strokes or every stroke not read yet) into solids, shown as suggestions. See <a href="#cleanup3d">3D clean up</a>.</td><td class="key"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd></td></tr>
   <tr><td class="btn" data-button="Fit">Fit</td><td>Frames everything and the origin planes without turning the view. In sketch mode: the sketch.</td><td class="key"><kbd>Home</kbd></td></tr>
@@ -258,6 +267,7 @@
 <h3 id="ribbon-options">Options</h3>
 <table>
   <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
+  <tr><td class="btn" data-button="Ink as spline">Ink as spline</td><td>On: <b>Clean up</b> (and <kbd>C</kbd>) makes splines from the ink, as <b>Spline</b> does, instead of lines and arcs.</td><td class="key"></td></tr>
   <tr><td class="btn" data-button="Auto join">Auto join</td><td>On: a stroke started or ended on a line or arc end is fitted when the pen lifts and joined there. See <a href="#autojoin">Auto join</a>.</td><td class="key"></td></tr>
   <tr><td class="btn" data-button="Snap">Snap</td><td>On: dragged points snap to ends, centres, middles, alignments and curves, and dragged pieces to being level, parallel, square, tangent or the same size as another. See <a href="#snapping">Snapping</a>.</td><td class="key"></td></tr>
   <tr><td class="btn" data-button="Auto suggest">Auto suggest</td><td>On: after a drag, constraints that nearly hold for the pieces it moved are suggested (labels to switch, then Accept or Reject).</td><td class="key"></td></tr>
@@ -294,7 +304,7 @@
 </figure>
 <ul>
   <li><b>What gets cleaned up</b>: the selected strokes, or with nothing selected every stroke not yet cleaned up. Cleaning a stroke again replaces its old geometry.</li>
-  <li><b>Fitting</b>: each stroke becomes the simplest chain of lines and arcs that follows it (or a circle for a closed round loop). Hooks and flicks at the ends are ignored. Clean up never makes splines; ask for one on a piece (see <a href="#splines">Splines</a>).</li>
+  <li><b>Fitting</b>: each stroke becomes the simplest chain of lines and arcs that follows it (or a circle for a closed round loop). Hooks and flicks at the ends (up to about 6&nbsp;mm) are ignored; anything longer is ink you meant and is always fitted, such as a straight start before a curve, or a line running into a circle. Clean up never makes splines; ask for one on a piece (see <a href="#splines">Splines</a>).</li>
   <li><b>Joins</b>: corners inside a stroke, and ends of strokes that meet, cross or nearly meet, are joined for good (a <span class="sym">&#9679;</span> dot at each joint).</li>
   <li><b>Suggestions</b>: likely constraints appear as large green labels. Tap one to switch it off (grey) or on. The dashed lines show what accepting would give.</li>
   <li><b>Accept</b> (<kbd>Enter</kbd>) adds the green ones; <b>Reject</b> (<kbd>Esc</kbd>) drops them all.</li>
@@ -399,6 +409,7 @@
   <tr><th>Button</th><th>What it does</th><th>Key</th></tr>
   <tr><td class="btn" data-bar="To text">To text</td><td>Reads the strokes as handwriting (for writing done in the Draw tool) and offers the guesses.</td><td class="key"></td></tr>
   <tr><td class="btn" data-bar="Clean up">Clean up</td><td>Cleans up just those strokes.</td><td class="key"><kbd>C</kbd></td></tr>
+  <tr><td class="btn" data-bar="Spline">Spline</td><td>Makes just those strokes into splines (replacing any lines and arcs they had); <kbd>Enter</kbd> keeps them.</td><td class="key"></td></tr>
 </table>
 
 <h3 id="bar-texts">Several texts lassoed</h3>
@@ -434,11 +445,21 @@
 </table>
 
 <h2 id="splines">Splines</h2>
-<p>A spline is a smooth freeform curve (a cubic B-spline) shaped by control points. Clean up never makes one; you choose it.</p>
+<p>A spline is a smooth freeform curve (a cubic B-spline) shaped by control points. Clean up never makes one (unless <b>Ink as spline</b> is on); you choose it.</p>
 <ul>
+  <li><b>Straight from the ink</b>: tap <b>Spline</b> (Sketch group, or on the bar for lassoed strokes). Each stroke becomes one spline fitted to the ink itself, never to lines and arcs; strokes drawn end to end become one spline; a stroke that closes on itself gives a closed spline. They show dashed until you press <kbd>Enter</kbd>. With <b>Ink as spline</b> on (Options), Clean up does this every time.</li>
+  <li><b>To spline goes back to the ink</b>: choosing Spline in a cleaned-up piece's shape cycle replaces <i>every</i> piece made from that stroke (when they run end to end) with one spline fitted to the original ink, end to end, so a freeform curve Clean up split into arcs and lines is the curve you drew again. Where it joins other pieces it stays joined (and tangent, where it was). Pieces with no ink of their own keep the old fit. Undo puts the pieces back.</li>
   <li><b>The shape cycle</b>: tap a selected piece again (or the first bar button, or <kbd>L</kbd>) to change what it is. An open piece goes <b>Line &rarr; Arc &rarr; Spline &rarr; None</b>; a closed one <b>Circle &rarr; Spline &rarr; None</b>. <b>None</b> takes the fit away and leaves the ink. The ends stay where they are, so joins hold. The Sketch menu (<i>Selected piece: make it</i>) picks a shape directly.</li>
   <li><b>One spline from several pieces</b>: lasso pieces joined end to end (say a freeform curve Clean up split into arcs and lines) and tap <b>One spline</b>.</li>
   <li><b>Fit</b>: the spline follows your ink with as few control points as it can, so a shaky line is smoothed, not traced. Where it meets a neighbour smoothly it is held tangent.</li>
+  <li><figure>
+    <img src="images/help-spline-before.png" alt="Top: a wiggly stroke made straight into one spline with Spline. Bottom: the same kind of stroke after Clean up, as nine lines and arcs">
+    <figcaption>Top: <b>Spline</b> fits the ink straight away. Bottom: Clean up's lines and arcs from the same kind of stroke.</figcaption>
+  </figure>
+  <figure>
+    <img src="images/help-spline-after.png" alt="The bottom stroke after choosing Spline on one of its pieces: one spline following the original ink, with its control points">
+    <figcaption>Choosing Spline on any one of those pieces gives back the whole stroke as one spline.</figcaption>
+  </figure></li>
   <li><b>Editing</b>: a selected spline shows its control polygon (dashed) and control points; drag one and the curve follows. Tap one to pick it for <b>Del point</b>.</li>
 </ul>
 
@@ -516,6 +537,34 @@
 <p>Planes, sketches, solids and the view are saved in the file (format version 8).</p>
 
 <h2 id="cleanup3d">3D clean up</h2>
+<h3 id="cleanup3d-view">Drawing in a turned view</h3>
+<p>Free ink drawn on the 3D view is read against <b>the view you drew it in</b>: its edges are matched to the world X, Y and Z directions as they look on the screen at that moment, so you can turn the view any way that shows all three, draw a box or an extruded outline or a cylinder as you see it, and 3D clean up finds its true sizes (snapped to 0.5&nbsp;mm), lined up with the world axes. Enter makes each one a real feature: a sketch on the plane it starts from: an origin plane when an end of it lies on one (XY when it sits on the ground; a box can be made along any of its three edges for this), else the face of the part it sits on, else a new plane offset from the nearest origin plane, named for it (for example <b>XY offset 15 mm</b>) and an Extrude, which you can double-tap in the tree to change like any other. The sketch is closed and joined at every corner, with its lines horizontal or vertical and its sizes dimensioned (a circle its radius), as an accepted Clean up leaves it; files saved before this are joined up when they are opened. It sits on whatever is under it that faces up: the top of the part or a solid, or the ground (the XY plane).</p>
+<ul>
+  <li><b>Axis guides</b> (Options): faint red, green and blue lines through the pen as a stroke starts, along X, Y and Z, to draw along.</li>
+  <li>If the view looks straight along an axis (Front, Top or Right), its depth can't be seen; the readout says so and the drawing is read the old way (as an isometric or oblique drawing). Turn the view a little first.</li>
+  <li>Edges that don't follow the view's axes are also read the old way, and those bodies become solids as before.</li>
+</ul>
+<figure>
+  <img src="images/help-view3d-suggest.png" alt="A box drawn with the pen in a turned view, with 3D clean up's suggestion over it">
+  <figcaption>A box drawn in a view turned 30 degrees, read against that view.</figcaption>
+</figure>
+<figure>
+  <img src="images/help-view3d-result.png" alt="After Enter: the box as Extrude 1 from a sketch on the XY plane, 30 x 20 x 15 mm, sitting on the ground">
+  <figcaption>After Enter: a sketch on XY and Extrude 1 (15 mm), 30 &times; 20 &times; 15&nbsp;mm, on the ground where it was drawn.</figcaption>
+</figure>
+<h3 id="cleanup3d-preview">The 3D preview and 3D ink</h3>
+<p>While 3D clean up's suggestions wait for Enter, each one is drawn as a <b>true 3D wireframe</b> where it will be made: dashed edges, the hidden ones fainter, and faint faces, on whatever it will sit on. It is drawn through the live view, so you can turn, pan and zoom to see where the part will land before accepting; turning the view doesn't change or cancel the suggestion. Tapping the <b>3D</b> label and <kbd>Enter</kbd> work as before.</p>
+<p>Your ink is <b>lifted into 3D</b> with it: each stroke is moved onto the edge of the wireframe it was drawn over (the nearest edge on the screen, at the depth of that edge), and marks that aren't on an edge go to the depth of the middle of the solid. So when you turn the view the sketch turns with the shape instead of staying flat on the screen.</p>
+<p>With <b>Keep 3D ink</b> on (Options, the default), Enter keeps the lifted ink with the new feature, faded, in place of the flat strokes, and it is saved in the file. Delete the feature and the flat ink comes back. With it off, or after Esc, the ink stays flat on the screen plane as it was drawn.</p>
+<figure>
+  <img src="images/help-wire3d-a.png" alt="3D clean up's suggestion for a box drawn in a turned view, as a dashed 3D wireframe with the ink lifted onto its edges">
+  <figcaption>The suggestion as a 3D wireframe, from the view it was drawn in.</figcaption>
+</figure>
+<figure>
+  <img src="images/help-wire3d-b.png" alt="The same suggestion with the view turned: the wireframe and the lifted ink turn with the model">
+  <figcaption>The same suggestion with the view turned before Enter: the wireframe and the ink stay on the box.</figcaption>
+</figure>
+<h3 id="cleanup3d-page">Drawings on a page</h3>
 <p>Draw a 3D object the way you would on paper (with the pen in the 3D workspace it lands on the screen plane as free ink; or in a sketch), then tap <b>3D clean up</b> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>). It reads what it can into solids:</p>
 <ul>
   <li><b>Boxes</b> and <b>extruded shapes</b>: an outline (a rectangle, an L, a triangle...) and the parallel edges going back. Plates, blocks, L brackets, steps and wedges.</li>
@@ -608,7 +657,7 @@
 <p><kbd>Esc</kbd> also cancels writing in progress, then drops suggestions, then deselects, then goes back to the Draw tool, then (in sketch mode) finishes the sketch.</p>
 
 <h2 id="files">Saving and files</h2>
-<p>A design is one JSON file: the planes, the sketches (each on its plane), solids and the view. Each sketch holds the ink (every point with time, pressure and tilt), the geometry, the accepted constraints, and text with its handwriting. The format is documented in <a href="sketch-format.md">sketch-format.md</a>; it is versioned, and newer versions still read older files: a sketch saved before version 8 opens as one sketch on the XY plane. A file can be opened by dropping it on <code>pensketch.exe</code>.</p>
+<p>A design is one JSON file: the planes, the sketches (each on its plane), solids, features, ink kept in 3D on features, and the view. Each sketch holds the ink (every point with time, pressure and tilt), the geometry, the accepted constraints, and text with its handwriting. The format is documented in <a href="sketch-format.md">sketch-format.md</a>; it is versioned, and newer versions still read older files: a sketch saved before version 8 opens as one sketch on the XY plane. A file can be opened by dropping it on <code>pensketch.exe</code>.</p>
 
 <h2 id="limits">Tips and limits</h2>
 <ul>
@@ -616,7 +665,7 @@
   <li>If a fit is wrong, select the stroke (lasso) and Clean up again, or tap the piece to step its shape.</li>
   <li>Constraints that conflict can't all be met; the preview disappears and Accept says so. Undo and switch one off.</li>
   <li>Solids are drawn with Direct3D, with a depth buffer; sketches are drawn over them, so geometry on faces stays visible (and sketches behind solids show through). On a PC without Direct3D 11 everything is drawn with Direct2D, in painter's order.</li>
-  <li>3D clean up places its solids by where the drawing sits on its own plane (as before), not yet exactly where you drew them in 3D.</li>
+  <li>3D clean up of free ink reads a perspective view as if it were orthographic: over one object the difference is small.</li>
   <li>Not yet: writing a dimension straight onto the sketch, rotated text, dragging several pieces at once, picking writing out of a mixed sketch automatically, and sending the sketch to Alibre Design (the next step).</li>
 </ul>
 

@@ -129,12 +129,17 @@ enum CommandId : int {
     kCmdFeatureDepth,
     kCmdFeatureSymmetric,
     kCmdFeatureThrough,
+    kCmdAxisGuides = 1400,
+    kCmdInkToSpline,
+    kCmdInkAsSpline,
+    kCmdKeep3DInk,
 };
 
 constexpr wchar_t kHelpUrl[] = L"https://ftkalcevic.github.io/pensketch/help.html";
 
 constexpr UINT_PTR kReadoutTimer = 1;
 constexpr UINT_PTR kAnimTimer = 2;  // camera moves into and out of sketch mode
+constexpr UINT_PTR kTipTimer = 3;   // ribbon tooltips (hover and long press)
 
 const Color kPaper{0.98f, 0.98f, 0.96f, 1.f};
 const Color kText{0.35f, 0.35f, 0.40f, 1.f};
@@ -167,6 +172,8 @@ HMENU buildMenu() {
     AppendMenuW(view, MF_STRING, kCmdFullScreen, L"&Full screen\tF11");
     AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(view, MF_STRING, kCmdModelTree, L"&Model tree");
+    AppendMenuW(view, MF_STRING, kCmdAxisGuides, L"Axis guides while drawing in 3D");
+    AppendMenuW(view, MF_STRING, kCmdKeep3DInk, L"Keep 3D ink after 3D clean up");
     AppendMenuW(view, MF_STRING, kCmdFit3D, L"Fit everything\tHome");
     AppendMenuW(view, MF_STRING, kCmdViewIso, L"Isometric");
     AppendMenuW(view, MF_STRING, kCmdViewFront, L"Front");
@@ -214,6 +221,8 @@ HMENU buildMenu() {
     AppendMenuW(sketch, MF_STRING, kCmdSelectAll, L"Select &all\tCtrl+A");
     AppendMenuW(sketch, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(sketch, MF_STRING, kCmdCleanUp, L"&Clean up into geometry\tC");
+    AppendMenuW(sketch, MF_STRING, kCmdInkToSpline, L"Ink straight to s&plines (selected strokes, or all new ink)");
+    AppendMenuW(sketch, MF_STRING, kCmdInkAsSpline, L"Ink as spline (Clean up makes splines)");
     AppendMenuW(sketch, MF_STRING, kCmdAccept, L"&Accept suggestions\tEnter");
     AppendMenuW(sketch, MF_STRING, kCmdRejectAll, L"&Reject all suggestions\tEsc");
     AppendMenuW(sketch, MF_STRING, kCmdDimension, L"Di&mension the selected piece (length or radius)\tCtrl+D");
@@ -320,81 +329,102 @@ std::string glyph(unsigned cp) {
 
 // The ribbon: every menu function that matters on a tablet with no keyboard.
 std::vector<RibbonGroup> buildRibbonGroups(bool sketchMode) {
+    // Each button: command, label, icon, then its tooltip: what it does, its
+    // key (if any), and why it can be greyed out.
     // Outside sketch mode: the workspace (planes, solids, the camera).
     if (!sketchMode)
         return {
-            {"File", {{kCmdNew, "New", glyph(0xE8A5)},
-                      {kCmdOpen, "Open", glyph(0xE838)},
-                      {kCmdSave, "Save", glyph(0xE74E)},
-                      {kCmdSaveAs, "Save as", glyph(0xE792)}}},
-            {"Edit", {{kCmdUndo, "Undo", glyph(0xE7A7)},
-                      {kCmdRedo, "Redo", glyph(0xE7A6)}}},
-            {"Model", {{kCmdEnterSketch, "Sketch", glyph(0xEE56)},
-                       {kCmdExtrude, "Extrude", glyph(0xE74A)},
-                       {kCmdCut, "Cut", glyph(0xE8C6)},
-                       {kCmdDelete, "Delete", glyph(0xE74D)},
-                       {kCmdModelTree, "Model tree", glyph(0xE8FD)},
-                       {kCmdCleanUp3D, "3D clean up", glyph(0xF158)},
-                       {kCmdAccept, "Accept", glyph(0xE8FB)},
-                       {kCmdRejectAll, "Reject", glyph(0xE711)},
-                       {kCmdTestSolid, "Test solid", glyph(0xE7B8)}}},
-            {"View", {{kCmdFit3D, "Fit", glyph(0xE9A6)},
-                      {kCmdViewIso, "Iso", glyph(0xE809)},
-                      {kCmdViewFront, "Front", glyph(0xE8A1)},
-                      {kCmdViewTop, "Top", glyph(0xE80A)},
-                      {kCmdViewRight, "Right", glyph(0xE8A0)},
-                      {kCmdPerspective, "Perspective", glyph(0xE7B3)},
-                      {kCmdFullScreen, "Full screen", glyph(0xE740)}}},
-            {"Options", {{kCmdReadout, "Readout", glyph(0xE9D9)},
-                         {kCmdScreenSize, "Screen size", glyph(0xE7F4)},
-                         {kCmdScreenInfo, "Screen info", glyph(0xE946)}}},
-            {"Help", {{kCmdHelp, "Help", glyph(0xE897)}}},
+            {"File", {{kCmdNew, "New", glyph(0xE8A5), "Start a new, empty design", "Ctrl+N", ""},
+                      {kCmdOpen, "Open", glyph(0xE838), "Open a design (or an older sketch file)", "Ctrl+O", ""},
+                      {kCmdSave, "Save", glyph(0xE74E), "Save the design", "Ctrl+S", ""},
+                      {kCmdSaveAs, "Save as", glyph(0xE792), "Save the design under a new name", "Ctrl+Shift+S", ""}}},
+            {"Edit", {{kCmdUndo, "Undo", glyph(0xE7A7), "Take back the last change", "Ctrl+Z", "there is nothing to undo"},
+                      {kCmdRedo, "Redo", glyph(0xE7A6), "Put back what Undo took back", "Ctrl+Y", "there is nothing to redo"}}},
+            {"Model", {{kCmdEnterSketch, "Sketch", glyph(0xEE56),
+                        "Sketch on the selected plane or flat face, or edit the selected sketch", "",
+                        "tap a plane, a flat face or a sketch first"},
+                       {kCmdExtrude, "Extrude", glyph(0xE74A), "Make the selected sketch's closed shapes solid", "",
+                        "select a sketch with closed shapes first"},
+                       {kCmdCut, "Cut", glyph(0xE8C6), "Cut the selected sketch's shapes out of the part", "",
+                        "select a sketch, and extrude a part to cut first"},
+                       {kCmdDelete, "Delete", glyph(0xE74D), "Delete the selected feature (or an unused sketch)", "",
+                        "select a feature or a sketch in the model tree first"},
+                       {kCmdModelTree, "Model tree", glyph(0xE8FD), "Show or fold away the list of planes, sketches and features", "", ""},
+                       {kCmdCleanUp3D, "3D clean up", glyph(0xF158), "Read 3D drawings in the free ink into solids", "Ctrl+Shift+C",
+                        "draw a box, an extruded shape or a cylinder with the pen first"},
+                       {kCmdAccept, "Accept", glyph(0xE8FB), "Keep what is suggested (or the feature being made)", "Enter",
+                        "there is nothing waiting to be accepted"},
+                       {kCmdRejectAll, "Reject", glyph(0xE711), "Drop what is suggested (or the feature being made)", "Esc",
+                        "there is nothing waiting to be rejected"},
+                       {kCmdTestSolid, "Test solid", glyph(0xE7B8), "Add a plate with a boss and a cylinder, to try things on", "", ""}}},
+            {"View", {{kCmdFit3D, "Fit", glyph(0xE9A6), "Frame everything without turning the view", "Home", ""},
+                      {kCmdViewIso, "Iso", glyph(0xE809), "The isometric view, from the front right and above", "", ""},
+                      {kCmdViewFront, "Front", glyph(0xE8A1), "Look straight at the front", "", ""},
+                      {kCmdViewTop, "Top", glyph(0xE80A), "Look straight down", "", ""},
+                      {kCmdViewRight, "Right", glyph(0xE8A0), "Look straight at the right side", "", ""},
+                      {kCmdPerspective, "Perspective", glyph(0xE7B3), "Perspective (on) or true-size orthographic (off)", "", ""},
+                      {kCmdFullScreen, "Full screen", glyph(0xE740), "Fill the whole screen (again to go back)", "F11", ""}}},
+            {"Options", {{kCmdAxisGuides, "Axis guides", glyph(0xE7AE), "Faint X, Y and Z lines through the pen as you draw in 3D", "", ""},
+                         {kCmdKeep3DInk, "Keep 3D ink", glyph(0xEDC6), "After 3D clean up, keep your ink in 3D on the new feature", "", ""},
+                         {kCmdReadout, "Readout", glyph(0xE9D9), "Show or hide the text readout and hints", "F2", ""},
+                         {kCmdScreenSize, "Screen size", glyph(0xE7F4), "Set the screen's real size, for true-size touch targets", "", ""},
+                         {kCmdScreenInfo, "Screen info", glyph(0xE946), "What Windows reports about the monitors", "", ""}}},
+            {"Help", {{kCmdHelp, "Help", glyph(0xE897), "Open the user guide", "F1", ""}}},
         };
     // Sketch mode: every 2D tool, on the sketch's plane.
     return {
-        {"Sketch mode", {{kCmdFinishSketch, "Finish sketch", glyph(0xE73E)},
-                         {kCmdExtrude, "Extrude", glyph(0xE74A)},
-                         {kCmdCut, "Cut", glyph(0xE8C6)}}},
-        {"File", {{kCmdSave, "Save", glyph(0xE74E)}}},
-        {"Edit", {{kCmdUndo, "Undo", glyph(0xE7A7)},
-                  {kCmdRedo, "Redo", glyph(0xE7A6)},
-                  {kCmdClear, "Clear all", glyph(0xE74D)}}},
-        {"Tools", {{kCmdToolDraw, "Draw", glyph(0xE70F)},
-                   {kCmdToolSelect, "Select", glyph(0xEF20)},
-                   {kCmdToolErase, "Erase", glyph(0xE75C)},
-                   {kCmdToolText, "Text", glyph(0xE8D2)},
-                   {kCmdConstruction, "Construction", glyph(0xE7FD)},
-                   {kCmdSelectAll, "Select all", glyph(0xE8B3)}}},
-        {"Sketch", {{kCmdCleanUp, "Clean up", glyph(0xEB3C)},
-                    {kCmdAccept, "Accept", glyph(0xE8FB)},
-                    {kCmdRejectAll, "Reject", glyph(0xE711)},
-                    {kCmdDimension, "Dimension", glyph(0xED5E)},
-                    {kCmdConstrain, "Constrain", glyph(0xE71B)},
-                    {kCmdMirror, "Mirror", glyph(0xE7AD)},
-                    {kCmdSuggest, "Suggest", glyph(0xE82F)},
-                    {kCmdCleanUp3D, "3D clean up", glyph(0xF158)}}},
-        {"View", {{kCmdShowInk, "Ink", glyph(0xEDC6)},
-                  {kCmdShowBoth, "Both", glyph(0xE81E)},
-                  {kCmdShowGeometry, "Geometry", glyph(0xE15B)},
-                  {kCmdShowConstraints, "Labels", glyph(0xE8EC)},
-                  {kCmdZoomIn, "Zoom in", glyph(0xE8A3)},
-                  {kCmdZoomOut, "Zoom out", glyph(0xE71F)},
-                  {kCmdResetView, "100%", glyph(0xE9A6)},
-                  {kCmdFullScreen, "Full screen", glyph(0xE740)}}},
-        {"Options", {{kCmdAutoJoin, "Auto join", glyph(0xE71B)},
-                     {kCmdSnap, "Snap", glyph(0xE7C9)},
-                     {kCmdAutoSuggest, "Auto suggest", glyph(0xE945)},
-                     {kCmdTouchDraws, "Fingers draw", glyph(0xE815)},
-                     {kCmdReadout, "Readout", glyph(0xE9D9)},
-                     {kCmdScreenSize, "Screen size", glyph(0xE7F4)},
-                     {kCmdScreenInfo, "Screen info", glyph(0xE946)}}},
-        {"Text", {{kCmdFont, "Font", glyph(0xE8D2)},
-                  {kCmdFontSize, "Size", glyph(0xE8E9)},
-                  {kCmdTextSmaller, "Smaller", glyph(0xE8E7)},
-                  {kCmdTextBigger, "Bigger", glyph(0xE8E8)},
-                  {kCmdBold, "Bold", glyph(0xE8DD)},
-                  {kCmdItalic, "Italic", glyph(0xE8DB)}}},
-        {"Help", {{kCmdHelp, "Help", glyph(0xE897)}}},
+        {"Sketch mode", {{kCmdFinishSketch, "Finish sketch", glyph(0xE73E), "Leave sketch mode and go back to the 3D view", "Esc", ""},
+                         {kCmdExtrude, "Extrude", glyph(0xE74A), "Finish the sketch and make its closed shapes solid", "", ""},
+                         {kCmdCut, "Cut", glyph(0xE8C6), "Finish the sketch and cut its shapes out of the part", "",
+                          "extrude a part to cut first"}}},
+        {"File", {{kCmdSave, "Save", glyph(0xE74E), "Save the design", "Ctrl+S", ""}}},
+        {"Edit", {{kCmdUndo, "Undo", glyph(0xE7A7), "Take back the last change to this sketch", "Ctrl+Z", "there is nothing to undo"},
+                  {kCmdRedo, "Redo", glyph(0xE7A6), "Put back what Undo took back", "Ctrl+Y", "there is nothing to redo"},
+                  {kCmdClear, "Clear all", glyph(0xE74D), "Remove everything in this sketch", "Ctrl+Del", "the sketch is empty"}}},
+        {"Tools", {{kCmdToolDraw, "Draw", glyph(0xE70F), "The pen draws ink", "D", ""},
+                   {kCmdToolSelect, "Select", glyph(0xEF20), "Lasso or tap to select; drag dots to reshape", "S", ""},
+                   {kCmdToolErase, "Erase", glyph(0xE75C), "The pen, a finger or the mouse erases", "E", ""},
+                   {kCmdToolText, "Text", glyph(0xE8D2), "Write text with the pen, or tap to type", "T", ""},
+                   {kCmdConstruction, "Construction", glyph(0xE7FD), "New strokes are construction lines (guides)", "", ""},
+                   {kCmdSelectAll, "Select all", glyph(0xE8B3), "Select every stroke", "Ctrl+A", "the sketch is empty"}}},
+        {"Sketch", {{kCmdCleanUp, "Clean up", glyph(0xEB3C), "Turn ink into lines, arcs and circles, and suggest constraints", "C",
+                     "draw something first"},
+                    {kCmdInkToSpline, "Spline", glyph(0xE76F), "Turn ink straight into smooth splines (Enter keeps them)", "",
+                     "draw something first"},
+                    {kCmdAccept, "Accept", glyph(0xE8FB), "Keep the suggestions that are switched on", "Enter",
+                     "there are no suggestions waiting"},
+                    {kCmdRejectAll, "Reject", glyph(0xE711), "Drop all the suggestions", "Esc", "there are no suggestions waiting"},
+                    {kCmdDimension, "Dimension", glyph(0xED5E), "Give the selected line a length, or an arc or circle a radius",
+                     "Ctrl+D", "select a line, arc or circle first (Select tool)"},
+                    {kCmdConstrain, "Constrain", glyph(0xE71B), "Constrain the selected piece to another (tangent, parallel...)",
+                     "Ctrl+K", "select a piece or one of its points first"},
+                    {kCmdMirror, "Mirror", glyph(0xE7AD), "Mirror the selected pieces across a line you tap", "Ctrl+Shift+M",
+                     "select the pieces to mirror first"},
+                    {kCmdSuggest, "Suggest", glyph(0xE82F), "Suggest constraints for what changed", "Ctrl+G", ""},
+                    {kCmdCleanUp3D, "3D clean up", glyph(0xF158), "Read 3D drawings into solids", "Ctrl+Shift+C", "draw something first"}}},
+        {"View", {{kCmdShowInk, "Ink", glyph(0xEDC6), "Show only the ink", "V cycles", ""},
+                  {kCmdShowBoth, "Both", glyph(0xE81E), "Show geometry over faded ink", "V cycles", ""},
+                  {kCmdShowGeometry, "Geometry", glyph(0xE15B), "Show the geometry (and ink not yet fitted)", "V cycles", ""},
+                  {kCmdShowConstraints, "Labels", glyph(0xE8EC), "Show the accepted constraints' labels", "K", ""},
+                  {kCmdZoomIn, "Zoom in", glyph(0xE8A3), "Zoom in", "Ctrl+=", ""},
+                  {kCmdZoomOut, "Zoom out", glyph(0xE71F), "Zoom out", "Ctrl+-", ""},
+                  {kCmdResetView, "100%", glyph(0xE9A6), "True size: 1 mm on the plane is 1 mm on the glass", "Ctrl+0", ""},
+                  {kCmdFullScreen, "Full screen", glyph(0xE740), "Fill the whole screen (again to go back)", "F11", ""}}},
+        {"Options", {{kCmdInkAsSpline, "Ink as spline", glyph(0xEDFB), "Clean up makes splines instead of lines and arcs", "", ""},
+                     {kCmdAutoJoin, "Auto join", glyph(0xE71B), "A stroke started on a line end is fitted and joined there", "", ""},
+                     {kCmdSnap, "Snap", glyph(0xE7C9), "Dragged points snap to ends, centres and lines", "", ""},
+                     {kCmdAutoSuggest, "Auto suggest", glyph(0xE945), "Suggest constraints after each drag", "", ""},
+                     {kCmdTouchDraws, "Fingers draw", glyph(0xE815), "A finger draws like the pen when the pen is away", "", ""},
+                     {kCmdReadout, "Readout", glyph(0xE9D9), "Show or hide the text readout and hints", "F2", ""},
+                     {kCmdScreenSize, "Screen size", glyph(0xE7F4), "Set the screen's real size, for true-size touch targets", "", ""},
+                     {kCmdScreenInfo, "Screen info", glyph(0xE946), "What Windows reports about the monitors", "", ""}}},
+        {"Text", {{kCmdFont, "Font", glyph(0xE8D2), "The font of the selected text, or of new text", "", ""},
+                  {kCmdFontSize, "Size", glyph(0xE8E9), "The height of the selected text, or of new text", "", ""},
+                  {kCmdTextSmaller, "Smaller", glyph(0xE8E7), "Make the text smaller", "Ctrl+[", ""},
+                  {kCmdTextBigger, "Bigger", glyph(0xE8E8), "Make the text bigger", "Ctrl+]", ""},
+                  {kCmdBold, "Bold", glyph(0xE8DD), "Bold text", "Ctrl+B", ""},
+                  {kCmdItalic, "Italic", glyph(0xE8DB), "Italic text", "Ctrl+I", ""}}},
+        {"Help", {{kCmdHelp, "Help", glyph(0xE897), "Open the user guide", "F1", ""}}},
     };
 }
 
@@ -552,6 +582,11 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
             break;
 
         case WM_TIMER:
+            if (wp == kTipTimer) {
+                if (ribbon_.tickTip(input_ ? input_->nowMs() : 0.0)) InvalidateRect(hwnd_, nullptr, FALSE);
+                if (!ribbon_.tipPending()) KillTimer(hwnd_, kTipTimer);
+                return 0;
+            }
             if (wp == kAnimTimer) {
                 stepAnimation();
                 return 0;
@@ -679,6 +714,7 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
 
         case WM_MOUSELEAVE:
             trackingMouseLeave_ = false;
+            ribbon_.hideTip();
             if (ribbon_.leave() || tree_.leave()) InvalidateRect(hwnd_, nullptr, FALSE);
             setHover({});
             return 0;
@@ -760,7 +796,7 @@ void MainWindow::afterChange() {
     }
     const unsigned changes = ink().takeChanges();
     if (changes & kChangeDocument) updateTitle();
-    if (changes & kChangeSelection) canvas_.invalidateCache();  // selection colours are in the cache
+    if (changes & (kChangeSelection | kChangeSuggestions)) canvas_.invalidateCache();  // selection colours, ink shown in 3D
     if (changes != kChangeNone) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -819,12 +855,18 @@ void MainWindow::layoutActionBar() {
         Rect viewport;
         viewport.add({0, ribbon_.height()});
         viewport.add({static_cast<double>(rc.right), static_cast<double>(rc.bottom)});
-        std::vector<RibbonButton> b{{kCmdFeatureOk, "OK", glyph(0xE8FB)},
-                                    {kCmdFeatureCancel, "Cancel", glyph(0xE711)},
-                                    {kCmdFeatureDepth, "Depth", glyph(0xED5E)},
-                                    {kCmdFeatureFlip, "Flip", glyph(0xE8AB)}};
-        if (edit_.f.kind == FeatureKind::Cut) b.push_back({kCmdFeatureThrough, "Through all", glyph(0xE8C6)});
-        else b.push_back({kCmdFeatureSymmetric, "Symmetric", glyph(0xE7AD)});
+        std::string why;
+        featureReady(edit_.f, edit_.regions, &why);
+        if (!why.empty()) why[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(why[0])));
+        std::vector<RibbonButton> b{
+            {kCmdFeatureOk, "OK", glyph(0xE8FB), "Keep it", "Enter", why},
+            {kCmdFeatureCancel, "Cancel", glyph(0xE711), "Leave it as it was", "Esc", ""},
+            {kCmdFeatureDepth, "Depth", glyph(0xED5E), "Type or write the depth", "", ""},
+            {kCmdFeatureFlip, "Flip", glyph(0xE8AB), "Go the other way from the sketch", "", ""}};
+        if (edit_.f.kind == FeatureKind::Cut)
+            b.push_back({kCmdFeatureThrough, "Through all", glyph(0xE8C6), "Cut right through the part", "", ""});
+        else
+            b.push_back({kCmdFeatureSymmetric, "Symmetric", glyph(0xE7AD), "Half the depth each side of the sketch", "", ""});
         bar_.setButtons(std::move(b));
         // Clear of the arrow and its depth label.
         Rect anchor = depthLabelRect();
@@ -931,7 +973,9 @@ void MainWindow::layoutActionBar() {
         Rect r;
         for (const auto& s : doc().strokes())
             if (ink().isSelected(s.id)) r.addRect(s.bounds());
-        bar_.setButtons({{kCmdStrokesToText, "To text", glyph(0xE8D2)}, {kCmdCleanUp, "Clean up", glyph(0xEB3C)}});
+        bar_.setButtons({{kCmdStrokesToText, "To text", glyph(0xE8D2)},
+                         {kCmdCleanUp, "Clean up", glyph(0xEB3C)},
+                         {kCmdInkToSpline, "Spline", glyph(0xE76F)}});
         bar_.layout(screenRect(r).inflated(6.0), btnPx, view);
         return;
     }
@@ -1094,6 +1138,7 @@ void MainWindow::onPaint() {
         drawLive(canvas_);
         if (!sketchMode_) drawHighlights(canvas_);
         if (edit_.active) drawFeatureEdit(canvas_);
+        drawAxisGuides(canvas_);
         const double s = view_.dpi() / 96.0;
         drawAxisTriad(canvas_, cam(), {50.0 * s, rc.bottom - 50.0 * s}, 34.0 * s);
         layoutTree();
@@ -1114,6 +1159,9 @@ void MainWindow::onPaint() {
         layoutActionBar();
         bar_.draw(canvas_, [this](int id) { return commandState(id); });
         ribbon_.draw(canvas_, [this](int id) { return commandState(id); });
+        // The tooltip: text about 2.8 mm high on the glass, clear of a finger by 12 mm.
+        ribbon_.drawTip(canvas_, [this](int id) { return commandState(id); }, std::max(13.0 * s, 2.8 * display_.pxPerMm),
+                        12.0 * display_.pxPerMm, {static_cast<double>(rc.right), static_cast<double>(rc.bottom)});
         canvas_.endFrame();
         if (d3d_.ready()) d3d_.present();
     }
@@ -1174,7 +1222,8 @@ std::wstring MainWindow::readoutText() {
         if (edit_.active)
             text += L"\nTap the shapes to use (blue), drag the orange arrow or tap the depth to type it; OK (Enter) keeps it, Cancel (Esc) drops it.";
         if (!ink().suggestions3d().empty())
-            text += L"\n3D clean up: tap a 3D label to switch it, Enter adds the solids, Esc drops them.";
+            text += L"\n3D clean up: tap a 3D label to switch it, Enter adds them, Esc drops them." +
+                    (ink().note3d.empty() ? std::wstring() : L" (" + widenUtf8(ink().note3d) + L")");
         else if (!status_.empty())
             text += L"\n" + status_;
         return text +
@@ -1185,7 +1234,7 @@ std::wstring MainWindow::readoutText() {
     const double now = input_ ? input_->nowMs() : 0.0;
     const wchar_t* kind = s.kind == PointerKind::Pen ? L"Pen" : s.kind == PointerKind::Touch ? L"Touch" : L"Mouse";
     wchar_t line1[256];
-    std::swprintf(line1, 256, L"%ls %ls   pressure %.3f%ls   tilt %+.0f° %+.0f°%ls%ls%ls",
+    std::swprintf(line1, 256, L"%ls %ls   pressure %.3f%ls   tilt %+.0fÂ° %+.0fÂ°%ls%ls%ls",
                   s.inRange ? kind : L"No pen", s.inRange ? (s.inContact ? L"touching" : L"hovering") : L"",
                   s.pressure, s.hasPressure ? L"" : L" (none)", s.tiltX, s.tiltY,
                   s.hasTilt ? L"" : L" (none)", s.eraser ? L"   ERASER" : L"",
@@ -1300,6 +1349,8 @@ void MainWindow::onCommand(int id) {
         case kCmdModelTree:
             tree_.toggle();
             break;
+        case kCmdAxisGuides: axisGuides_ = !axisGuides_; break;
+        case kCmdKeep3DInk: keep3dInk_ = !keep3dInk_; break;
         case kCmdFit3D:
             fit3d();
             break;
@@ -1322,6 +1373,11 @@ void MainWindow::onCommand(int id) {
         case kCmdCleanUp3D: {
             syncView();
             syncInkScale();
+            // Free ink lies on the screen plane it was drawn on: read it against
+            // that view's X, Y and Z. Other sketches: as drawings on the page.
+            const Sketch* sk = design_.findSketch(inkSketch_);
+            if (sk && sk->freeInk) ink().interpret3d.view = viewAxesFor(design_.planeOf(*sk));
+            else ink().interpret3d.view.reset();
             const int n = ink().cleanUp3D();
             if (n == 0) {
                 status_ = L"No 3D objects found. Draw boxes, extruded shapes or cylinders in isometric or oblique view "
@@ -1335,6 +1391,16 @@ void MainWindow::onCommand(int id) {
                 status_ = std::to_wstring(n) + L" found (" + names +
                           L"). Tap a 3D label to switch it (oblique: then half depth), Enter adds them, Esc drops them.";
             }
+            if (!ink().note3d.empty()) status_ += L"\n3D clean up " + widenUtf8(ink().note3d) + L".";
+            if (ink().interpret3d.view) {
+                const ViewAxes v = *ink().interpret3d.view;
+                auto hit = [&](const Ray3& r) { return restHit(r, v); };
+                for (auto& sg : ink().suggestions3dToEdit()) {
+                    if (sg.body.fromView) restBody(sg.body, v, hit);
+                    if (sg.cabinet && sg.cabinet->fromView) restBody(*sg.cabinet, v, hit);
+                }
+            }
+            canvas_.invalidateCache();
             break;
         }
         case kCmdScreenInfo:
@@ -1365,8 +1431,21 @@ void MainWindow::onCommand(int id) {
         case kCmdSelectAll:
             ink().selectAll();
             break;
+        case kCmdInkToSpline: {
+            syncInkScale();
+            const int n = ink().inkToSplines();
+            status_ = n == 0 ? L"No ink to make into splines (select strokes, or draw some)."
+                             : std::to_wstring(n) + L" spline" + (n == 1 ? L"" : L"s") +
+                                   L" shown dashed: Enter keeps them, Esc drops them.";
+            break;
+        }
+        case kCmdInkAsSpline: ink().inkAsSpline = !ink().inkAsSpline; break;
         case kCmdCleanUp: {
             syncInkScale();
+            if (ink().inkAsSpline) {
+                onCommand(kCmdInkToSpline);
+                return;
+            }
             const int made = ink().cleanUp();
             if (renderer_.mode == DisplayMode::Ink) setDisplay(DisplayMode::InkAndGeometry);
             if (made > 0) {
@@ -1503,12 +1582,20 @@ void MainWindow::onCommand(int id) {
                 commitFeature();
                 break;
             }
+            if (!ink().pendingSplines().empty()) {
+                const int n = ink().acceptPendingSplines();
+                status_ = std::to_wstring(n) + L" spline" + (n == 1 ? L"" : L"s") +
+                          L" added: tap one (Select) to drag its control points.";
+                break;
+            }
             if (ink().writingPending()) {  // Enter takes the best guess (reading it first if need be)
                 if (!ink().writingRecognized()) ink().recognizeWriting();
                 ink().acceptWriting(0);
                 break;
             }
-            if (!ink().suggestions3d().empty() && ink().suggestions().empty()) {
+            if (!ink().suggestions3d().empty() && ink().suggestions().empty() && acceptViewBodies()) {
+                // done: they are features now
+            } else if (!ink().suggestions3d().empty() && ink().suggestions().empty()) {
                 const int n = ink().acceptSuggestions();
                 status_ = n == 0          ? L"No 3D suggestions were switched on."
                           : sketchMode_ ? L"Solids added: Finish sketch to see them in 3D."
@@ -1578,7 +1665,8 @@ void MainWindow::onCommand(int id) {
                 ink().cancelPairDimension();
                 status_.clear();
             } else if (ink().writingPending()) ink().cancelWriting();
-            else if (!ink().suggestions().empty() || !ink().suggestions3d().empty()) ink().dismissSuggestions();
+            else if (!ink().suggestions().empty() || !ink().suggestions3d().empty() || !ink().pendingSplines().empty())
+                ink().dismissSuggestions();
             else if (!ink().selection().empty() || ink().selectedPrimitive()) ink().clearSelection();
             else if (sketchMode_ && ink().tool() != Tool::Draw) ink().setTool(Tool::Draw);
             else if (sketchMode_) finishSketch();  // nothing pending: back to 3D
@@ -2081,6 +2169,7 @@ void MainWindow::activateInk(SketchId id) {
     to.textPauseMs = from.textPauseMs;
     to.recognizer = from.recognizer;
     to.interpret3d = from.interpret3d;
+    to.inkAsSpline = from.inkAsSpline;
     if (!sketchMode_ && to.tool() != Tool::Draw) to.setTool(Tool::Draw);  // free ink is drawn
     inkSketch_ = id;
     syncView();
@@ -2630,11 +2719,111 @@ void MainWindow::drawScene(Canvas& c) {
         PlaneCanvas pc(c, cam(), pl, flat);
         SceneRenderer r = renderer_;
         r.showConstraints = renderer_.showConstraints && mine && sketchMode_;
+        r.hiddenStrokes = strokesShownIn3D(sk.id);
         if (sketchMode_ && !mine) pc.setFade(0.6f, kPaper);
         else if (!sketchMode_ && !design_.featuresUsing(sk.id).empty()) pc.setFade(0.45f, kPaper);  // made into a feature
         const bool headOn = mine && sketchMode_ && facesPlane(cam(), pl);
         r.drawDocument(pc, sk.content, flat, headOn ? screen : Rect{},
                        mine ? ink().selection() : std::vector<StrokeId>{});
+    }
+    drawKeptInk3D(c);
+}
+
+std::vector<StrokeId> MainWindow::strokesShownIn3D(SketchId sketch) const {
+    std::vector<StrokeId> out;
+    for (const Ink3D& k : design_.ink3d)
+        if (k.sketch == sketch && design_.findFeature(k.feature)) out.insert(out.end(), k.strokeIds.begin(), k.strokeIds.end());
+    // While 3D clean up's suggestions wait: their ink is shown lifted onto them.
+    if (sketch == inkSketch_ && !sketchMode_)
+        for (const auto& sg : ink().suggestions3d())
+            if (sg.state != 2 && sg.shown().fromView) out.insert(out.end(), sg.shown().strokes.begin(), sg.shown().strokes.end());
+    return out;
+}
+
+const Sketch* MainWindow::freeInkSketchInUse() const {
+    const Sketch* s = design_.findSketch(inkSketch_);
+    return s && s->freeInk ? s : nullptr;
+}
+
+std::optional<double> MainWindow::restHit(const Ray3& ray, const ViewAxes& view) const {
+    std::optional<double> best;
+    auto take = [&](std::optional<double> t) {
+        if (t && (!best || *t < *best)) best = t;
+    };
+    // Only what faces up: a drawing rests on its lowest face, so the upright
+    // XZ and YZ planes, and the walls of the part, are not under it.
+    constexpr double kUp = 0.5;
+    if (!regen_.mesh.empty())
+        if (const auto h = rayMesh(ray, regen_.mesh)) {
+            const auto& faces = regen_.mesh.faces;
+            const bool flat = h->face >= 0 && static_cast<std::size_t>(h->face) < faces.size() &&
+                              faces[static_cast<std::size_t>(h->face)].planar;
+            if (!flat || faces[static_cast<std::size_t>(h->face)].plane.normal.z > kUp) take(h->t);
+        }
+    for (const Solid& so : design_.allSolids())
+        if (const auto h = raySolid(ray, so); h && h->normal.z > kUp) take(h->t);
+    // The ground (everywhere, not only its square), seen from above.
+    if (ray.dir.z < -1e-9) take(-ray.origin.z / ray.dir.z);
+    if (!best) {
+        const double d = dot(ray.dir, view.toViewer);
+        if (std::fabs(d) > 1e-9) take(-dot(ray.origin, view.toViewer) / d);
+    }
+    return best;
+}
+
+void MainWindow::drawSuggestionsIn3D(Canvas& c) {
+    if (ink().suggestions3d().empty()) return;
+    const double s = view_.dpi() / 96.0;
+    const Vec3 toViewer = -cam().forward();
+    const Sketch* fsk = freeInkSketchInUse();
+    std::vector<Vec2> scr;
+    auto project = [&](const std::vector<Vec3>& pts) {
+        scr.clear();
+        for (const Vec3& p : pts) {
+            const auto q = cam().project(p);
+            if (cam().perspective && q.depth <= 1e-6) return false;
+            scr.push_back(q.screen);
+        }
+        return true;
+    };
+    for (const auto& sg : ink().suggestions3d()) {
+        const Body3D& b = sg.shown();
+        const bool on = sg.state != 2;
+        const Color col = on ? renderer_.suggestionColor : renderer_.rejectedColor;
+        // Faint faces towards the viewer, then the edges: seen dashed, hidden fainter.
+        if (on)
+            for (const Facet& f : tessellate(b.solid, 32).facets)
+                if (dot(f.normal, toViewer) > 0 && project(f.pts)) c.fillPolygon(scr, Color{col.r, col.g, col.b, 0.10f});
+        for (const auto& e : wireframe(b.solid, toViewer)) {
+            if (!project(e.pts)) continue;
+            if (e.visible) c.strokeDashedPolyline(scr, col, (on ? 2.2 : 1.2) * s, false);
+            else c.strokeDashedPolyline(scr, Color{col.r, col.g, col.b, 0.35f}, 1.0 * s, false);
+        }
+        // The ink lifted onto it, so turning the view shows it on the solid.
+        if (on && b.fromView && fsk) {
+            const ViewAxes v = viewAxesFor(design_.planeOf(*fsk));
+            const auto lifted = liftInk(b, doc().strokes(), v);
+            for (const auto& pl : lifted)
+                if (pl.size() >= 2 && project(pl)) c.strokePolyline(scr, Color{0.12f, 0.12f, 0.16f, 0.9f}, 1.6 * s, false);
+        }
+    }
+}
+
+void MainWindow::drawKeptInk3D(Canvas& c) {
+    const double s = view_.dpi() / 96.0;
+    std::vector<Vec2> scr;
+    for (const Ink3D& k : design_.ink3d) {
+        if (!design_.findFeature(k.feature)) continue;
+        for (const auto& pl : k.strokes) {
+            scr.clear();
+            bool ok = pl.size() >= 2;
+            for (const Vec3& p : pl) {
+                const auto q = cam().project(p);
+                if (cam().perspective && q.depth <= 1e-6) ok = false;
+                scr.push_back(q.screen);
+            }
+            if (ok) c.strokePolyline(scr, renderer_.fadedInkColor, 1.4 * s, false);
+        }
     }
 }
 
@@ -2700,13 +2889,18 @@ void MainWindow::drawLive(Canvas& canvas) {
                               view_.toScreen({b.maxX, b.maxY}), view_.toScreen({b.minX, b.maxY})};
         c.strokeDashedPolyline(box, renderer_.selectionColor, 1.5, true);
     }
-    if (!in.suggestions3d().empty()) renderer_.drawSuggestions3D(c, in.suggestions3d(), view_);
+    if (!in.suggestions3d().empty()) {
+        // As a true 3D wireframe through the live camera; on the page only the labels.
+        drawSuggestionsIn3D(canvas);
+        renderer_.drawSuggestions3D(c, in.suggestions3d(), view_, false);
+    }
     if (!in.suggestions().empty()) {
         // What Enter would give, as a lighter dashed line, under the labels.
         const auto& preview = in.preview();
         if (preview.solve.converged) renderer_.drawPreview(c, preview.geometry, view_);
         renderer_.drawSuggestions(c, d, in.suggestions(), in.suggestionLabels(), view_);
     }
+    if (!in.pendingSplines().empty()) renderer_.drawPreview(c, in.pendingSplines(), view_);  // ink to spline, before Enter
     renderer_.drawSnapTargets(c, in.snapTargets(), view_);
     if (renderer_.mode != DisplayMode::Ink) {
         if (const Primitive* sel = d.findPrimitive(in.selectedPrimitive())) renderer_.drawSelectedPrimitive(c, *sel, view_);
@@ -2921,6 +3115,9 @@ void MainWindow::editFeature(FeatureId id) {
     edit_.isNew = false;
     edit_.f = *f;
     edit_.regions = findRegions(sk->content);
+    // "Every outer shape" (as 3D clean up makes them) as the shapes themselves,
+    // so they show as chosen and can be tapped off.
+    edit_.f.regions = explicitRegions(edit_.regions, edit_.f.regions);
     selected_ = hover_ = {};
     status_ = L"Editing " + widenUtf8(f->name) + L": tap shapes to add or take away, drag the arrow or tap the depth, then OK.";
     updateMenu();
@@ -3297,6 +3494,128 @@ void MainWindow::drawD3D() {
     d3d_.end();
 }
 
+// ---- 3D clean up read against the view: bodies into features ----
+
+bool MainWindow::acceptViewBodies() {
+    const Sketch* sk = design_.findSketch(inkSketch_);
+    if (!sk || !sk->freeInk) return false;
+    bool any = false;
+    for (const auto& sg : ink().suggestions3d()) any = any || (sg.state != 2 && sg.shown().fromView);
+    if (!any) return false;
+    const ViewAxes view = viewAxesFor(design_.planeOf(*sk));
+    auto hit = [&](const Ray3& ray) { return restHit(ray, view); };
+    std::vector<Ink3D> kept;
+    const DesignSnapshot before = snapshotOf(design_);
+    std::vector<Feature> features = design_.features();
+    std::vector<std::pair<StrokeId, SolidId>> marks;
+    int made = 0, left = 0;
+    const SketchId inkId = inkSketch_;
+    for (const auto& sg : ink().suggestions3d()) {
+        if (sg.state == 2) continue;
+        Body3D b = sg.shown();
+        if (!b.fromView) {
+            ++left;
+            continue;
+        }
+        restBody(b, view, hit);
+        // The part's flat faces, for a body sitting on one.
+        std::vector<Plane> faces;
+        std::vector<FaceTag> tags;
+        for (const KernelFace& kf : regen_.mesh.faces)
+            if (kf.planar) {
+                faces.push_back(kf.plane);
+                tags.push_back(kf.tag);
+            }
+        const auto bf = featureFromBody(b, 0.01, faces);
+        if (!bf) {
+            ++left;
+            continue;
+        }
+        // The sketch's plane: an origin plane, a flat face of the part it sits
+        // on (it follows the face), or a new plane.
+        PlaneId pid = bf->planeId;
+        if (!pid) {
+            Plane p = bf->plane;
+            if (bf->face >= 0) {  // on a face of the part: it follows the face
+                p.attached = true;
+                p.face = tags[static_cast<std::size_t>(bf->face)];
+                p.name = "Face plane " + std::to_string(design_.planes().size() - 2);
+            } else if (p.name.empty() || p.name == "Plane") {
+                p.name = "Plane " + std::to_string(design_.planes().size() - 2);
+            }
+            pid = design_.addPlane(p);
+        }
+        Sketch& s = design_.addSketch(pid);
+        // A closed, joined, constrained sketch, as an accepted Clean up leaves it.
+        s.content.setGeometry(bf->geometry, bf->constraints);
+        Feature f;
+        f.id = 1;
+        for (const auto& g : features) f.id = std::max(f.id, g.id + 1);
+        f.kind = FeatureKind::Extrude;
+        f.sketch = s.id;
+        int n = 1;
+        for (const auto& g : features) n += g.kind == FeatureKind::Extrude ? 1 : 0;
+        f.name = "Extrude " + std::to_string(n);
+        f.depthType = DepthType::Blind;
+        f.depth = bf->depth;
+        f.flipped = bf->flipped;
+        f.regions = explicitRegions(findRegions(s.content), {});
+        features.push_back(f);
+        for (StrokeId id : b.strokes) marks.push_back({id, f.id});
+        if (keep3dInk_) {
+            // The ink, lifted onto the body, kept with the feature.
+            Ink3D k;
+            k.feature = f.id;
+            k.sketch = inkId;
+            std::vector<Stroke> used;
+            for (const auto& st : doc().strokes())
+                if (std::find(b.strokes.begin(), b.strokes.end(), st.id) != b.strokes.end()) used.push_back(st);
+            k.strokes = liftInk(b, used, view);
+            for (const auto& st : used) k.strokeIds.push_back(st.id);
+            kept.push_back(std::move(k));
+        }
+        ++made;
+    }
+    if (made == 0) return false;
+    design_.setFeatures(std::move(features));
+    design_.ink3d.insert(design_.ink3d.end(), kept.begin(), kept.end());
+    history_.record(made == 1 ? "3D clean up" : "3D clean up (" + std::to_string(made) + ")", before, snapshotOf(design_));
+    designUndoLast_ = true;
+    designDirty_ = true;
+    // The ink they came from is shown faded, as read.
+    if (Sketch* inkSk = design_.findSketch(inkId); inkSk && !marks.empty())
+        sessionFor(inkId).undo.execute(std::make_unique<MarkStrokesCommand>(marks), inkSk->content);
+    ink().dismissSuggestions();
+    wchar_t msg[200];
+    std::swprintf(msg, 200, L"%d made into sketches and extrudes (double-tap one in the tree to change it)%ls.", made,
+                  left ? L"; the rest weren't read against the view" : L"");
+    status_ = msg;
+    updateTitle();
+    updateMenu();
+    InvalidateRect(hwnd_, nullptr, FALSE);
+    return true;
+}
+
+void MainWindow::drawAxisGuides(Canvas& c) {
+    // While a stroke goes down on the 3D view: the world X, Y and Z
+    // directions through the pen, faint, to draw along.
+    if (!axisGuides_ || sketchMode_ || pending_.id == kNoPointer || edit_.active) return;
+    const Plane screen = Plane::facing(cam());
+    const auto at = screenToSketch(cam(), screen, pending_.downPx);
+    if (!at) return;
+    const Vec3 p = screen.sketchToWorld(*at);
+    const Vec2 o = cam().project(p).screen;
+    const double reach = std::max(60.0, 35.0 * display_.pxPerMm);
+    const Color cols[3] = {{0.85f, 0.2f, 0.2f, 0.35f}, {0.2f, 0.65f, 0.25f, 0.35f}, {0.2f, 0.35f, 0.9f, 0.35f}};
+    const Vec3 dirs[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    for (int i = 0; i < 3; ++i) {
+        const Vec2 d = cam().project(p + dirs[i]).screen - o;
+        if (length(d) < 1e-6) continue;
+        const Vec2 u = normalized(d);
+        c.strokeDashedPolyline({o - u * reach, o + u * reach}, cols[i], 1.2 * view_.dpi() / 96.0, false);
+    }
+}
+
 void MainWindow::updateMenu() {
     updateTextControls();
     if (!menu_) return;
@@ -3309,7 +3628,8 @@ void MainWindow::updateMenu() {
                                  kCmdItalic,     kCmdDimension, kCmdDimTo, kCmdFullScreen,
                                  kCmdConstrain, kCmdConstruction, kCmdPieceConstruction, kCmdAutoSuggest, kCmdMirror,
                                  kCmdEnterSketch, kCmdFinishSketch, kCmdModelTree, kCmdPerspective,
-                                 kCmdViewIso, kCmdViewFront, kCmdViewTop, kCmdViewRight, kCmdCleanUp3D};
+                                 kCmdViewIso, kCmdViewFront, kCmdViewTop, kCmdViewRight, kCmdCleanUp3D,
+                                 kCmdInkToSpline, kCmdInkAsSpline, kCmdAxisGuides};
     for (int id : kItems) {
         const RibbonButtonState st = commandState(id);
         EnableMenuItem(menu_, static_cast<UINT>(id), MF_BYCOMMAND | (st.enabled ? MF_ENABLED : MF_GRAYED));
@@ -3331,13 +3651,15 @@ RibbonButtonState MainWindow::commandState(int id) const {
         case kCmdDelete:
             st.enabled = !edit_.active && (selected_.kind == Pick::Kind::Feature || selected_.kind == Pick::Kind::Sketch);
             break;
-        case kCmdFeatureOk: st.enabled = edit_.active && !edit_.f.regions.empty(); break;
+        case kCmdFeatureOk: st.enabled = edit_.active && featureReady(edit_.f, edit_.regions); break;
         case kCmdFeatureSymmetric: st.checked = edit_.f.depthType == DepthType::Symmetric; break;
         case kCmdFeatureThrough: st.checked = edit_.f.depthType == DepthType::ThroughAll; break;
         case kCmdFeatureFlip: st.checked = edit_.f.flipped; break;
         case kCmdEnterSketch: st.enabled = !sketchMode_ && !edit_.active && selected_.kind != Pick::Kind::None; break;
         case kCmdFinishSketch: st.enabled = sketchMode_; break;
         case kCmdModelTree: st.checked = !tree_.collapsed(); break;
+        case kCmdAxisGuides: st.checked = axisGuides_; break;
+        case kCmdKeep3DInk: st.checked = keep3dInk_; break;
         case kCmdViewIso:
         case kCmdViewFront:
         case kCmdViewTop:
@@ -3347,9 +3669,12 @@ RibbonButtonState MainWindow::commandState(int id) const {
         case kCmdCleanUp: st.enabled = !doc().empty(); break;
         case kCmdAccept:
         case kCmdRejectAll:
-            st.enabled = edit_.active || !ink().suggestions().empty() || !ink().suggestions3d().empty();
+            st.enabled = edit_.active || !ink().suggestions().empty() || !ink().suggestions3d().empty() ||
+                         !ink().pendingSplines().empty();
             break;
         case kCmdCleanUp3D: st.enabled = !doc().empty(); break;
+        case kCmdInkToSpline: st.enabled = !doc().empty(); break;
+        case kCmdInkAsSpline: st.checked = ink().inkAsSpline; break;
         case kCmdReadout: st.checked = showReadout_; break;
         case kCmdTouchDraws: st.checked = ink().touchDraws; break;
         case kCmdAutoJoin: st.checked = ink().autoJoin; break;
@@ -3432,9 +3757,21 @@ bool MainWindow::ribbonPointer(UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_POINTERDOWN: {
             const Vec2 p = clientPoint(lp);
-            if (!ribbon_.contains(p)) return false;
+            if (!ribbon_.contains(p)) {
+                if (ribbon_.tipButton() >= 0 || ribbon_.tipPending()) {  // a tap elsewhere puts the tooltip away
+                    ribbon_.hideTip();
+                    InvalidateRect(hwnd_, nullptr, FALSE);
+                }
+                return false;
+            }
             ribbonPointerId_ = id;
             ribbon_.press(p);
+            // A finger held on a button shows its tooltip (and then doesn't press it).
+            POINTER_INPUT_TYPE type = PT_POINTER;
+            if (GetPointerType(id, &type) && type == PT_TOUCH) {
+                ribbon_.pressTip(p, input_ ? input_->nowMs() : 0.0);
+                SetTimer(hwnd_, kTipTimer, 100, nullptr);
+            }
             InvalidateRect(hwnd_, nullptr, FALSE);
             return true;
         }
@@ -3442,11 +3779,19 @@ bool MainWindow::ribbonPointer(UINT msg, WPARAM wp, LPARAM lp) {
             if (id == ribbonPointerId_) return true;  // pressed: wait for the release
             if (IS_POINTER_INCONTACT_WPARAM(wp)) return false;
             const Vec2 p = clientPoint(lp);
-            if (ribbon_.contains(p)) {  // a pen held above a button
+            if (ribbon_.contains(p)) {  // a pen held above a button: its tooltip after a moment
                 if (ribbon_.hover(p)) InvalidateRect(hwnd_, nullptr, FALSE);
+                const bool wasShown = ribbon_.tipButton() >= 0;
+                ribbon_.hoverTip(p, input_ ? input_->nowMs() : 0.0);
+                if (wasShown && ribbon_.tipButton() < 0) InvalidateRect(hwnd_, nullptr, FALSE);
+                SetTimer(hwnd_, kTipTimer, 100, nullptr);
                 return true;
             }
             if (ribbon_.leave()) InvalidateRect(hwnd_, nullptr, FALSE);
+            if (ribbon_.tipButton() >= 0 || ribbon_.tipPending()) {
+                ribbon_.hideTip();
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
             return false;
         }
         case WM_POINTERUP: {
@@ -3460,6 +3805,10 @@ bool MainWindow::ribbonPointer(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_POINTERLEAVE:
         case WM_POINTERCAPTURECHANGED:
             if (ribbon_.leave()) InvalidateRect(hwnd_, nullptr, FALSE);
+            if (!ribbon_.tipFromPress() && (ribbon_.tipButton() >= 0 || ribbon_.tipPending())) {  // the pen lifted away
+                ribbon_.hideTip();
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
             if (id != ribbonPointerId_) return false;
             ribbonPointerId_ = kNoPointer;
             ribbon_.cancelPress();
@@ -3497,9 +3846,17 @@ bool MainWindow::ribbonMouse(UINT msg, WPARAM wp, LPARAM lp) {
                     trackingMouseLeave_ = TrackMouseEvent(&t) != FALSE;
                 }
                 if (ribbon_.hover(p)) InvalidateRect(hwnd_, nullptr, FALSE);
+                const bool wasShown = ribbon_.tipButton() >= 0;
+                ribbon_.hoverTip(p, input_ ? input_->nowMs() : 0.0);
+                if (wasShown && ribbon_.tipButton() < 0) InvalidateRect(hwnd_, nullptr, FALSE);
+                SetTimer(hwnd_, kTipTimer, 100, nullptr);
                 return true;
             }
             if (ribbon_.leave()) InvalidateRect(hwnd_, nullptr, FALSE);
+            if (ribbon_.tipButton() >= 0 || ribbon_.tipPending()) {
+                ribbon_.hideTip();
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
             return false;
         default:
             return false;
@@ -3608,6 +3965,7 @@ void MainWindow::openOnStartup(const std::filesystem::path& path) { loadFile(pat
 void MainWindow::loadFile(const std::filesystem::path& path) {
     try {
         Design d = loadDesignFromFile(path);
+        repairFeatureSketches(d);  // sketches 3D clean up made before it joined their corners
         const bool hadCamera = d.cameraSaved;
         resetDesign(std::move(d));
         filePath_ = path;

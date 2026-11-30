@@ -35,6 +35,11 @@ struct FitOptions {
     // Pieces between two lines shorter than this fraction of the stroke's size
     // (and under 35% of the shorter line) are scraps of a messy corner.
     double scrapFraction = 0.15;
+    // The longest flick or hook (as the pen lands or lifts, or overshoots a
+    // corner) that is dropped rather than fitted, in document mm. Anything
+    // longer is ink you meant and is always fitted. The relative allowances
+    // (a fraction of the run next to it) are capped by this.
+    double maxHookMm = 6.0;
 };
 
 struct LineFit {

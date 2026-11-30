@@ -372,7 +372,7 @@ TEST(Features, Version9RoundTripAndVersion8) {
     p.face = {1, FaceRole::EndCap, 0, 0};
     const PlaneId pid = d.addPlane(p);
     const std::string text = saveDesignToString(d);
-    CHECK(text.find("\"version\": 9") != std::string::npos);
+    CHECK(text.find("\"version\": " + std::to_string(kSketchFormatVersion)) != std::string::npos);
     const Design back = loadDesignFromString(text);
     CHECK(back.features() == d.features());
     const Plane* bp = back.findPlane(pid);

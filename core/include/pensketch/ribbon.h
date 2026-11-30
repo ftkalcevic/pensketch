@@ -20,6 +20,11 @@ struct RibbonButton {
     int command = 0;     // the app's command id (the same one the menu uses)
     std::string label;   // short, UTF-8
     std::string glyph;   // icon: one character of the icon font, UTF-8
+    // The tooltip: what it does (one line), its key if it has one, and why it
+    // may be greyed out ("select a sketch first").
+    std::string tip;
+    std::string key;
+    std::string whyDisabled;
 };
 
 struct RibbonGroup {
@@ -95,7 +100,11 @@ public:
     // was pressed on, if that button is enabled; sliding off cancels.
     void press(Vec2 p);
     std::optional<int> release(Vec2 p, const RibbonStateQuery& state);
-    void cancelPress() { pressed_ = -1; }
+    void cancelPress() {
+        pressed_ = -1;
+        longPressed_ = false;
+        if (tipByPress_) hideTip();
+    }
     // Hover (mouse, or a pen held above the screen). Returns true if it changed.
     bool hover(Vec2 p);
     bool leave();
@@ -105,6 +114,28 @@ public:
 
     // Draws the strip at the top of the canvas.
     void draw(Canvas& canvas, const RibbonStateQuery& state) const;
+
+    // ---- Tooltips ----
+    // Shown after a pen or mouse has hovered over a button for hoverMs, or a
+    // finger has held it for pressMs (that press then doesn't run the
+    // button); hidden after showMs, when the pointer leaves, or on a tap.
+    struct TipTiming {
+        double hoverMs = 500, pressMs = 600, showMs = 5000;
+    };
+    TipTiming tipTiming;
+    void hoverTip(Vec2 p, double nowMs);      // pen in range or mouse, not pressed
+    void pressTip(Vec2 p, double nowMs);      // a finger down on the ribbon
+    bool tickTip(double nowMs);               // true when the tooltip appeared or went
+    void hideTip();
+    bool tipPending() const { return tipCandidate_ >= 0; }
+    int tipButton() const { return tipVisible_ ? tipCandidate_ : -1; }
+    bool tipFromPress() const { return tipByPress_; }
+    // The tooltip's lines for a button: "Name (key)" then what it does, or
+    // why it is greyed out.
+    std::vector<std::string> tipLines(int flat, bool enabled) const;
+    // Draws the tooltip (if shown) below its button, clear of a finger
+    // (fingerGapPx) or a pen, kept on the canvas (width, height).
+    void drawTip(Canvas& canvas, const RibbonStateQuery& state, double textPx, double fingerGapPx, Vec2 canvasSize) const;
 
 private:
     double buttonWidth(const RibbonButton& b) const;
@@ -118,6 +149,11 @@ private:
     int pressed_ = -1;
     bool pressedEmpty_ = false;  // pressed on the strip but not on a button
     int hovered_ = -1;
+    int tipCandidate_ = -1;
+    double tipSince_ = 0;
+    bool tipVisible_ = false;
+    bool tipByPress_ = false;
+    bool longPressed_ = false;  // the press showed a tooltip: its release does nothing
 };
 
 }  // namespace pensketch

@@ -8,6 +8,7 @@
 
 #include "pensketch/dimension.h"
 #include "pensketch/hit_test.h"
+#include "pensketch/spline.h"
 
 namespace pensketch {
 
@@ -776,14 +777,150 @@ bool InkController::cycleSelectedShape() {
     return p && setSelectedShape(nextShape(*p));
 }
 
+namespace {
+
+// The strokes' points chained end to end (each turned round as needed),
+// starting at the end nearest `near`, thinned to about every 0.5 mm.
+std::vector<Vec2> chainedInk(std::vector<const Stroke*> strokes, Vec2 near) {
+    std::vector<Vec2> pts;
+    if (strokes.empty()) return pts;
+    auto ends = [](const Stroke* s) { return std::make_pair(s->points.front().pos, s->points.back().pos); };
+    // The first: the stroke end nearest `near`.
+    std::size_t first = 0;
+    bool rev = false;
+    double best = 1e300;
+    for (std::size_t i = 0; i < strokes.size(); ++i) {
+        const auto [a, b] = ends(strokes[i]);
+        if (distance(a, near) < best) { best = distance(a, near); first = i; rev = false; }
+        if (distance(b, near) < best) { best = distance(b, near); first = i; rev = true; }
+    }
+    std::vector<const Stroke*> left = strokes;
+    const Stroke* cur = left[first];
+    left.erase(left.begin() + static_cast<std::ptrdiff_t>(first));
+    while (cur) {
+        std::vector<Vec2> q;
+        for (const auto& p : cur->points) q.push_back(p.pos);
+        if (rev) std::reverse(q.begin(), q.end());
+        pts.insert(pts.end(), q.begin(), q.end());
+        cur = nullptr;
+        best = 1e300;
+        std::size_t next = 0;
+        for (std::size_t i = 0; i < left.size(); ++i) {
+            const auto [a, b] = ends(left[i]);
+            if (distance(a, pts.back()) < best) { best = distance(a, pts.back()); next = i; rev = false; }
+            if (distance(b, pts.back()) < best) { best = distance(b, pts.back()); next = i; rev = true; }
+        }
+        if (!left.empty()) {
+            cur = left[next];
+            left.erase(left.begin() + static_cast<std::ptrdiff_t>(next));
+        }
+    }
+    std::vector<Vec2> thin;
+    for (Vec2 q : pts)
+        if (thin.empty() || distance(thin.back(), q) >= 0.5) thin.push_back(q);
+    if (!pts.empty() && distance(thin.back(), pts.back()) > 1e-9) thin.push_back(pts.back());
+    return thin;
+}
+
+double polyLength(const std::vector<Vec2>& p) {
+    double len = 0;
+    for (std::size_t i = 1; i < p.size(); ++i) len += distance(p[i - 1], p[i]);
+    return len;
+}
+
+// How a spline is fitted to ink: close enough to follow it, smooth enough
+// not to follow the hand's wobble.
+SplineFitOptions inkSplineOptions(double len, double jitterMm) {
+    SplineFitOptions so;
+    so.tolMm = std::max(jitterMm, 0.18);
+    so.maxCtrl = std::clamp(static_cast<int>(len / 4.0), 6, 40);
+    return so;
+}
+
+// Fits, then adds control points while some of the ink is still more than
+// half a millimetre off (a tight bend the average hides).
+SplineFit fitInkSpline(const std::vector<Vec2>& pts, SplineFitOptions so) {
+    SplineFit f = fitSpline(pts, so);
+    while (f.ctrl.size() >= 4 && f.maxErr > 0.5 && static_cast<int>(f.ctrl.size()) + 2 <= so.maxCtrl) {
+        so.minCtrl = static_cast<int>(f.ctrl.size()) + 2;
+        const SplineFit g = fitSpline(pts, so);
+        if (g.ctrl.size() < 4 || g.maxErr >= f.maxErr) break;
+        f = g;
+    }
+    return f;
+}
+
+}  // namespace
+
 bool InkController::setSelectedShape(ShapeKind k) {
     cancel();
     const Primitive* p = doc_.findPrimitive(selectedPrimitive_);
     if (!p) return false;
     const PrimitiveId id = selectedPrimitive_;
+    if (k == ShapeKind::Spline && p->hasEnds()) {
+        // Back to the ink it was drawn as, in spline form: every piece Clean
+        // up made from the same stroke(s), if they run end to end, becomes
+        // one spline fitted to that ink.
+        std::vector<StrokeId> strokes{p->source};
+        strokes.insert(strokes.end(), p->alsoFrom.begin(), p->alsoFrom.end());
+        std::vector<PrimitiveId> family;
+        for (const auto& q : doc_.geometry()) {
+            bool shares = false;
+            for (StrokeId s : strokes) shares = shares || (s && q.from(s));
+            if (shares && q.hasEnds()) family.push_back(q.id);
+        }
+        if (family.size() >= 2 && isChain(doc_.geometry(), doc_.constraints(), family)) {
+            std::vector<Primitive> g = doc_.geometry();
+            std::vector<Constraint> c = doc_.constraints();
+            const auto sid = chainToSpline(g, c, family, inkOfAll(family), std::max(fit.jitterMm, 0.25));
+            if (sid) {
+                // Fitted again to the whole of the ink, end to end: an end held
+                // only where it joins something else.
+                Primitive* sp = nullptr;
+                for (auto& q : g)
+                    if (q.id == *sid) sp = &q;
+                std::vector<const Stroke*> mine;
+                for (StrokeId sidk : strokes)
+                    if (const Stroke* st = doc_.find(sidk); st && st->points.size() >= 2) mine.push_back(st);
+                if (sp && !mine.empty()) {
+                    std::vector<Vec2> pts = chainedInk(mine, sp->a);
+                    const double len = polyLength(pts);
+                    SplineFitOptions so = inkSplineOptions(len, fit.jitterMm);
+                    auto joinedAt = [&](PointRef r, bool tangentOnly) {
+                        for (const auto& k2 : c) {
+                            if (!k2.involves(*sid)) continue;
+                            const bool here = (k2.p1 == *sid && k2.r1 == r) || (k2.p2 == *sid && k2.r2 == r);
+                            if (here && (tangentOnly ? k2.type == ConstraintType::Tangent : true)) return true;
+                        }
+                        return false;
+                    };
+                    so.closed = sp->closed;
+                    if (so.closed) {
+                        if (pts.size() > 3 && distance(pts.front(), pts.back()) < 2.0) pts.pop_back();
+                    } else {
+                        so.start = joinedAt(PointRef::Start, false) ? sp->a : pts.front();
+                        so.end = joinedAt(PointRef::End, false) ? sp->b : pts.back();
+                        if (joinedAt(PointRef::Start, true)) so.startDir = tangentAt(*sp, PointRef::Start);
+                        if (joinedAt(PointRef::End, true)) so.endDir = tangentAt(*sp, PointRef::End);
+                    }
+                    const SplineFit f = pts.size() >= 6 ? fitInkSpline(pts, so) : SplineFit{};
+                    if (f.ctrl.size() >= 4) {
+                        sp->ctrl = f.ctrl;
+                        sp->syncEnds();
+                    }
+                }
+                solveConstraints(g, shapeConstraints(c, *sid));
+                commitGeometry("To spline", std::move(g), std::move(c));
+                selectedPrimitive_ = *sid;
+                selectedPieces_.clear();
+                changes_ |= kChangeSelection;
+                return true;
+            }
+        }
+    }
     std::vector<Primitive> g = doc_.geometry();
     std::vector<Constraint> c = doc_.constraints();
-    if (!setShape(g, c, id, k, inkOf(*p), std::max(fit.jitterMm, 0.05))) return false;
+    if (!setShape(g, c, id, k, inkOf(*p), std::max(fit.jitterMm, k == ShapeKind::Spline ? 0.25 : 0.05))) return false;
     if (k != ShapeKind::None) solveConstraints(g, shapeConstraints(c, id));
     commitGeometry(k == ShapeKind::None ? "Back to ink" : "Change shape", std::move(g), std::move(c));
     if (k == ShapeKind::None) selectedPrimitive_ = 0;
@@ -1058,7 +1195,7 @@ int InkController::cleanUp3D() {
     suggestions3d_.clear();
     Interpret3DOptions o = interpret3d;
     o.fit = fit;
-    for (auto& b : interpret3D(use, o)) {
+    for (auto& b : interpret3D(use, o, false, &note3d)) {
         Suggestion3D sg;
         sg.cabinet = cabinetVersion(use, b, o);
         sg.body = std::move(b);
@@ -1125,7 +1262,121 @@ int InkController::suggestNow() {
     return suggestFor(focus);
 }
 
+int InkController::inkToSplines() {
+    cancel();
+    pendingSplines_.clear();
+    std::vector<const Stroke*> use;
+    for (const auto& s : doc_.strokes()) {
+        if (s.points.size() < 2 || s.solid) continue;
+        const bool chosen = selection_.empty() ? !doc_.isConverted(s.id) : isSelected(s.id);
+        if (chosen) use.push_back(&s);
+    }
+    // Chains of strokes that meet end to end (each end used once).
+    const std::size_t n = use.size();
+    std::vector<bool> taken(n, false);
+    auto endOf = [&](std::size_t i, int e) { return e == 0 ? use[i]->points.front().pos : use[i]->points.back().pos; };
+    for (std::size_t start = 0; start < n; ++start) {
+        if (taken[start]) continue;
+        taken[start] = true;
+        // Grow the chain from both ends.
+        std::vector<std::pair<std::size_t, bool>> chain{{start, false}};  // (stroke, reversed)
+        for (int side = 0; side < 2; ++side) {
+            for (bool grew = true; grew;) {
+                grew = false;
+                const auto& endLink = side == 0 ? chain.back() : chain.front();
+                const Vec2 tip = side == 0 ? endOf(endLink.first, endLink.second ? 0 : 1) : endOf(endLink.first, endLink.second ? 1 : 0);
+                for (std::size_t j = 0; j < n && !grew; ++j) {
+                    if (taken[j]) continue;
+                    for (int e = 0; e < 2 && !grew; ++e) {
+                        if (distance(endOf(j, e), tip) > splineJoinMm) continue;
+                        taken[j] = true;
+                        grew = true;
+                        // Joined at its end e: appended it runs from e onwards, prepended it ends at e.
+                        if (side == 0) chain.push_back({j, e == 1});
+                        else chain.insert(chain.begin(), {j, e == 0});
+                    }
+                }
+            }
+        }
+        std::vector<Vec2> pts;
+        Primitive sp;
+        bool construction = true;
+        for (const auto& [i, rev] : chain) {
+            std::vector<Vec2> q;
+            for (const auto& p : use[i]->points) q.push_back(p.pos);
+            if (rev) std::reverse(q.begin(), q.end());
+            if (!pts.empty() && !q.empty()) q.erase(q.begin());
+            pts.insert(pts.end(), q.begin(), q.end());
+            construction = construction && use[i]->construction;
+        }
+        // Thin the points out to about every 0.5 mm.
+        std::vector<Vec2> thin;
+        for (Vec2 q : pts)
+            if (thin.empty() || distance(thin.back(), q) >= 0.5) thin.push_back(q);
+        if (distance(thin.back(), pts.back()) > 1e-9) thin.push_back(pts.back());
+        double len = 0;
+        for (std::size_t i = 1; i < thin.size(); ++i) len += distance(thin[i - 1], thin[i]);
+        if (thin.size() < 6 || len < 3.0) continue;
+        SplineFitOptions so = inkSplineOptions(len, fit.jitterMm);
+        so.closed = distance(thin.front(), thin.back()) < std::max(2.0, 0.06 * len);
+        if (so.closed) {
+            thin.pop_back();
+        } else {
+            so.start = thin.front();
+            so.end = thin.back();
+        }
+        const SplineFit f = fitInkSpline(thin, so);
+        if (f.ctrl.size() < 4) continue;
+        sp = Primitive::spline(f.ctrl, so.closed);
+        sp.source = use[chain.front().first]->id;
+        for (std::size_t k = 1; k < chain.size(); ++k) sp.alsoFrom.push_back(use[chain[k].first]->id);
+        sp.construction = construction;
+        pendingSplines_.push_back(std::move(sp));
+    }
+    changes_ |= kChangeSuggestions;
+    return static_cast<int>(pendingSplines_.size());
+}
+
+int InkController::acceptPendingSplines() {
+    if (pendingSplines_.empty()) return 0;
+    std::vector<Primitive> g;
+    std::vector<Constraint> c = doc_.constraints();
+    // The strokes' old geometry goes (as Clean up replaces it).
+    std::vector<StrokeId> strokes;
+    for (const auto& s : pendingSplines_) {
+        strokes.push_back(s.source);
+        strokes.insert(strokes.end(), s.alsoFrom.begin(), s.alsoFrom.end());
+    }
+    std::vector<PrimitiveId> gone;
+    for (const auto& p : doc_.geometry()) {
+        bool old = false;
+        for (StrokeId s : strokes) old = old || p.from(s);
+        if (old) gone.push_back(p.id);
+        else g.push_back(p);
+    }
+    c.erase(std::remove_if(c.begin(), c.end(),
+                           [&](const Constraint& k) {
+                               for (PrimitiveId id : gone)
+                                   if (k.involves(id)) return true;
+                               return false;
+                           }),
+            c.end());
+    for (auto s : pendingSplines_) {
+        s.id = doc_.newPrimitiveId();
+        g.push_back(std::move(s));
+    }
+    const int n = static_cast<int>(pendingSplines_.size());
+    pendingSplines_.clear();
+    changes_ |= kChangeSuggestions;
+    commitGeometry("Ink to spline", std::move(g), std::move(c));
+    return n;
+}
+
 void InkController::dismissSuggestions() {
+    if (!pendingSplines_.empty()) {
+        pendingSplines_.clear();
+        changes_ |= kChangeSuggestions;
+    }
     if (!suggestions3d_.empty()) {
         suggestions3d_.clear();
         changes_ |= kChangeSuggestions;

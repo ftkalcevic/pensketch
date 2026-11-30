@@ -440,7 +440,7 @@ TEST(Workspace, Version7FileLoadsAsOneSketchOnXY) {
     const auto w = sketchGeometryInWorld(s, d.planeOf(s));
     CHECK(near3(w[0].points.front(), {10, -20, 0}));
     // Saved again it is a version 8 file.
-    CHECK(saveDesignToString(d).find("\"version\": 9") != std::string::npos);
+    CHECK(saveDesignToString(d).find("\"version\": " + std::to_string(kSketchFormatVersion)) != std::string::npos);
 }
 
 TEST(Workspace, OlderFilesAndBadVersion8Files) {

@@ -77,3 +77,21 @@ TEST(Help, GuideImagesExist) {
     }
     CHECK(n >= 3);
 }
+
+TEST(Help, EveryRibbonButtonHasATooltip) {
+    // Every ribbon button is written {kCmd..., "Label", glyph(...), "tip", "key", "why greyed out"}
+    // with a tip that says what it does.
+    const std::string src = readFile(kSource + "/windows/src/main_window.cpp");
+    const std::string body = functionBody(src, "std::vector<RibbonGroup> buildRibbonGroups(");
+    static const std::regex any(R"re(\{kCmd\w+,\s*"([^"]+)",\s*glyph\(0x[0-9A-Fa-f]+\)([^}]*)\})re");
+    static const std::regex tipped(R"re(^,\s*"([^"]+)",\s*"([^"]*)",\s*"([^"]*)"\s*$)re");
+    int n = 0;
+    for (auto it = std::sregex_iterator(body.begin(), body.end(), any); it != std::sregex_iterator(); ++it) {
+        ++n;
+        const std::string rest = (*it)[2].str();
+        const bool ok = std::regex_match(rest, tipped);
+        if (!ok) std::cerr << "  no tooltip for ribbon button \"" << (*it)[1].str() << "\"" << std::endl;
+        CHECK(ok);
+    }
+    CHECK(n >= 50);
+}

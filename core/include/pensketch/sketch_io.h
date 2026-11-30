@@ -14,10 +14,10 @@
 namespace pensketch {
 
 constexpr const char* kSketchFormatName = "pensketch";
-// The file version: 9 features (extrude, cut) and planes on faces; 8 the 3D
+// The file version: 10 3D ink kept with features; 9 features (extrude, cut) and planes on faces; 8 the 3D
 // workspace (planes, sketches on planes, solids, camera); 7 solids (3D); 6 symmetric, touching tangents, construction; 5
 // dimensions; 4 text; 3 splines; 2 geometry and constraints; older still load.
-constexpr int kSketchFormatVersion = 9;
+constexpr int kSketchFormatVersion = 10;
 // One sketch on its own (no planes): what files were up to version 7, and
 // what each sketch's "content" is inside a version 8 file.
 constexpr int kSingleSketchFormatVersion = 7;

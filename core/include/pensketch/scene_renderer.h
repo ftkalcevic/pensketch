@@ -28,6 +28,7 @@ public:
     OutlineOptions outline;
     DisplayMode mode = DisplayMode::InkAndGeometry;
     bool showConstraints = true;
+    std::vector<StrokeId> hiddenStrokes;  // not drawn (shown elsewhere: lifted into 3D)
 
     Color eraserColor{0.85f, 0.2f, 0.2f, 0.9f};
     Color snapColor{0.1f, 0.6f, 0.25f, 0.95f};
@@ -78,7 +79,7 @@ public:
     // 3D clean up's suggestions: each body's edges back on the page (hidden
     // ones dashed and lighter) and its label.
     void drawSuggestions3D(Canvas& canvas, const std::vector<InkController::Suggestion3D>& s,
-                           const ViewTransform& view) const;
+                           const ViewTransform& view, bool pageEdges = true) const;
     void drawPreview(Canvas& canvas, const std::vector<Primitive>& preview, const ViewTransform& view) const;
     void drawLasso(Canvas& canvas, const std::vector<Vec2>& lasso, const ViewTransform& view) const;
     void drawEraserCursor(Canvas& canvas, Vec2 docPos, double radiusMm,

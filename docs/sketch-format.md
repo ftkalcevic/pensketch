@@ -1,7 +1,27 @@
-# Design and sketch file format (version 9)
+# Design and sketch file format (version 10)
 
 PenSketch saves designs as UTF-8 JSON. The file is also the hand-off from the
 sketching machine to the Alibre machine, so it is versioned and documented here.
+
+## Ink in 3D (version 10)
+
+Version 10 adds `ink3d`: ink that 3D clean up lifted onto the body it made,
+kept with that feature (the app's "Keep 3D ink" option). Version 9 files load
+unchanged; readers before version 10 reject version 10 files.
+
+```json
+ "ink3d": [
+  {"feature": 1, "sketch": 2, "strokeIds": [4, 5, 6],
+   "strokes": [[[0, 0, 0], [30, 0, 0]], [[30, 0, 0], [30, 20, 0], [30, 20, 15]]]}
+ ]
+```
+
+| Field | Meaning |
+|---|---|
+| `feature` | The feature the ink belongs to. Entries whose feature is gone are not written |
+| `sketch` | The (free ink) sketch the strokes are in |
+| `strokeIds` | Those strokes: the app shows the 3D polylines in their place while the feature exists |
+| `strokes` | Polylines in world mm, one per lifted stroke |
 
 ## Features (version 9)
 

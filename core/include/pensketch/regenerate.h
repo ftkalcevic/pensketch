@@ -30,6 +30,20 @@ std::optional<FeatureInput> featureInput(const Design& d, const Feature& f, cons
 // again from its stored points. Empty points: every region that isn't inside another.
 std::vector<int> chosenRegions(const std::vector<Region>& regions, const std::vector<Vec2>& points);
 
+// A feature's region points made explicit: empty points (every region that
+// isn't inside another) become one point inside each of those regions.
+std::vector<Vec2> explicitRegions(const std::vector<Region>& regions, const std::vector<Vec2>& points);
+
+// Whether a feature being made or edited can be kept: it uses at least one
+// region of its sketch (`regions`, from findRegions). Why not in *why.
+bool featureReady(const Feature& f, const std::vector<Region>& regions, std::string* why = nullptr);
+
+// Joins the corners of features' sketches made before 3D clean up joined
+// them: ends within 1e-3 mm get a coincident constraint; a sketch with no
+// ink and no constraints at all (as 3D clean up left it) gets the full set
+// (outlineConstraints). Returns how many sketches were changed.
+int repairFeatureSketches(Design& d);
+
 // Builds every feature. `preview`, if given, replaces the feature with its
 // id (or is added at the end when it is new): to show an edit before it is kept.
 Regeneration regenerate(const Design& d, GeometryKernel& kernel, const Feature* preview = nullptr);
